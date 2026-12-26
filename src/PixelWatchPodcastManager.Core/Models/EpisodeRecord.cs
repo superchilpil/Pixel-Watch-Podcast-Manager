@@ -4,6 +4,7 @@ public sealed record EpisodeRecord(
     long Id,
     string VideoId,
     string Title,
+    string? ChannelName,
     long PlaylistId,
     string PlaylistTitle,
     string WebpageUrl,
