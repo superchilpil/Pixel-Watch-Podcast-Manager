@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   build-and-test:
-    name: Restore, build, test, and package
+    name: Restore, build, test, and publish
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,31 +27,31 @@ jobs:
         run: dotnet restore PixelWatchPodcastManager.sln
 
       - name: Build solution
-        run: dotnet build PixelWatchPodcastManager.sln --configuration Release --no-restore --verbosity normal
+        run: dotnet build PixelWatchPodcastManager.sln --configuration Release --no-restore --verbosity minimal
 
-      - name: Build WPF application explicitly
+      - name: Build WPF app explicitly
         run: dotnet build src/PixelWatchPodcastManager.App/PixelWatchPodcastManager.App.csproj --configuration Release --no-restore
 
-      - name: Test Core
+      - name: Run Core tests
         run: dotnet test tests/PixelWatchPodcastManager.Core.Tests/PixelWatchPodcastManager.Core.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory TestResults --collect:"XPlat Code Coverage"
 
-      - name: Upload test results and coverage
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results-${{ github.run_number }}
-          path: TestResults/
-          if-no-files-found: warn
-          retention-days: 14
+      - name: Publish standalone Windows x64 build
+        run: dotnet publish src/PixelWatchPodcastManager.App/PixelWatchPodcastManager.App.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true --output publish/win-x64
 
-      - name: Upload build outputs
+      - name: Package standalone build
+        shell: pwsh
+        run: Compress-Archive -Path publish/win-x64/* -DestinationPath PixelWatchPodcastManager-win-x64.zip -Force
+
+      - name: Upload diagnostic and app artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-output-${{ github.run_number }}
+          name: PixelWatchPodcastManager-build-${{ github.run_number }}
           path: |
+            TestResults/
             src/PixelWatchPodcastManager.App/bin/
             src/PixelWatchPodcastManager.Core/bin/
             tests/PixelWatchPodcastManager.Core.Tests/bin/
+            PixelWatchPodcastManager-win-x64.zip
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 21
