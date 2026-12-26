@@ -8,20 +8,27 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
-    name: Build, test, and package
+  build-and-test:
+    name: Restore, build, test, and package
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 9.0.x
 
+      - name: Show SDK and project configuration
+        run: |
+          dotnet --info
+          dotnet sln PixelWatchPodcastManager.sln list
+        shell: pwsh
+
       - name: Restore solution
         run: dotnet restore PixelWatchPodcastManager.sln
 
-      - name: Build solution
-        run: dotnet build PixelWatchPodcastManager.sln --configuration Release --no-restore
+      - name: Build solution (fail if any project is skipped)
+        run: dotnet build PixelWatchPodcastManager.sln --configuration Release --no-restore --verbosity minimal
 
       - name: Test Core
         run: dotnet test tests/PixelWatchPodcastManager.Core.Tests/PixelWatchPodcastManager.Core.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory TestResults --collect:"XPlat Code Coverage"
