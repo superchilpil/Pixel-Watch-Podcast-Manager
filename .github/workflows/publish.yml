@@ -1,51 +1,98 @@
 name: Publish Windows Release
+
 on:
   workflow_dispatch:
   push:
     tags: [ "v*" ]
+
 permissions:
   contents: write
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
 jobs:
   publish:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine release version
+        id: version
+        shell: pwsh
+        run: |
+          git fetch --force --tags
+          if ("${{ github.event_name }}" -eq "push") {
+            $version = "${{ github.ref_name }}".TrimStart('v')
+          } else {
+            $tags = @(git tag --list "v*" | ForEach-Object {
+              $value = $_.TrimStart('v')
+              try { [version]$value } catch { $null }
+            } | Where-Object { $_ -ne $null } | Sort-Object)
+            if ($tags.Count -eq 0) {
+              $version = "1.0.0"
+            } else {
+              $latest = $tags[-1]
+              $version = "$($latest.Major).$($latest.Minor).$($latest.Build + 1)"
+            }
+          }
+          $tag = "v$version"
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Preparing release $tag"
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 9.0.x
+
       - run: dotnet restore PixelWatchPodcastManager.sln
+
       - name: Test before publishing
         run: dotnet test tests/PixelWatchPodcastManager.Core.Tests/PixelWatchPodcastManager.Core.Tests.csproj --configuration Release --logger "trx;LogFileName=release-tests.trx" --results-directory TestResults
+
       - name: Publish self-contained Windows x64 app
-        run: dotnet publish src/PixelWatchPodcastManager.App/PixelWatchPodcastManager.App.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true --output publish/win-x64
+        run: dotnet publish src/PixelWatchPodcastManager.App/PixelWatchPodcastManager.App.csproj --configuration Release --runtime win-x64 --self-contained true -p:Version=${{ steps.version.outputs.version }} -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true --output publish/win-x64
+
       - name: Build Windows installer
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
-          & "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe" installer/WearOsPodcastManager.iss
+          & "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe" /DAppVersion=${{ steps.version.outputs.version }} installer/WearOsPodcastManager.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
           $installer = "installer/installer-output/PixelWatchPodcastManager-Setup.exe"
           if (-not (Test-Path $installer)) { throw "Installer was not generated at $installer" }
+
       - name: Create standalone release ZIP
         shell: pwsh
         run: |
           Compress-Archive -Path publish/win-x64/* -DestinationPath PixelWatchPodcastManager-win-x64.zip -Force
           if (-not (Test-Path "PixelWatchPodcastManager-win-x64.zip")) { throw "Standalone ZIP was not generated." }
+
       - name: Upload standalone and installer artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PixelWatchPodcastManager-Windows-${{ github.run_number }}
+          name: PixelWatchPodcastManager-Windows-${{ steps.version.outputs.version }}
           path: |
             PixelWatchPodcastManager-win-x64.zip
             installer/installer-output/PixelWatchPodcastManager-Setup.exe
             TestResults/**
           if-no-files-found: error
           retention-days: 30
-      - name: Create GitHub Release for version tags
-        if: startsWith(github.ref, 'refs/tags/v')
+
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Pixel Watch Podcast Manager ${{ steps.version.outputs.version }}
           files: |
             PixelWatchPodcastManager-win-x64.zip
             installer/installer-output/PixelWatchPodcastManager-Setup.exe
           generate_release_notes: true
+          fail_on_unmatched_files: true
