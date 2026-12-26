@@ -126,10 +126,7 @@ public partial class MainWindow : Window
     private void RefreshEpisodes()
     {
         var selectedPlaylist = PlaylistGrid.SelectedItem as Playlist;
-        var episodes = _db.GetEpisodes()
-            .Where(episode => selectedPlaylist is null || episode.PlaylistId == selectedPlaylist.Id)
-            .ToList();
-        EpisodeGrid.ItemsSource = episodes;
+        EpisodeGrid.ItemsSource = _db.GetEpisodes(playlistId: selectedPlaylist?.Id);
     }
 
     private void PlaylistGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshEpisodes();
