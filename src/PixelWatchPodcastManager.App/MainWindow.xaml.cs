@@ -201,10 +201,26 @@ public partial class MainWindow : Window
         menu.Items.Add("Check for application updates", null, async (_, _) => await CheckForUpdatesAsync());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitApplication());
+        System.Drawing.Icon trayIcon;
+        try
+        {
+            var iconResource = System.Windows.Application.GetResourceStream(
+                new Uri("pack://application:,,,/Assets/WearOsPodcastManager.ico"));
+            if (iconResource is null)
+                throw new FileNotFoundException("The application icon resource could not be found.");
+            using (iconResource.Stream)
+                trayIcon = new System.Drawing.Icon(iconResource.Stream);
+        }
+        catch (Exception ex)
+        {
+            App.WriteLog("Could not load the custom notification-area icon; using the Windows fallback icon.", ex);
+            trayIcon = (System.Drawing.Icon)System.Drawing.SystemIcons.Application.Clone();
+        }
+
         _trayIcon = new Forms.NotifyIcon
         {
             Text = "Pixel Watch Podcast Manager",
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = trayIcon,
             ContextMenuStrip = menu,
             Visible = true
         };
