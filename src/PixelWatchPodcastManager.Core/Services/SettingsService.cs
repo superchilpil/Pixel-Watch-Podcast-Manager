@@ -10,6 +10,8 @@ public sealed class AppSettings
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "platform-tools-latest-windows", "adb.exe");
     public string WatchPath { get; set; } = "/sdcard/Music/Podcasts/";
     public int Mp3BitrateKbps { get; set; } = 320;
+    public string YtDlpPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "yt-dlp.exe");
+    public string FfmpegPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "ffmpeg", "bin");
 }
 
 public sealed class SettingsService
@@ -59,6 +61,8 @@ public sealed class SettingsService
             ? new AppSettings().AdbPath : settings.AdbPath.Trim();
         settings.WatchPath = string.IsNullOrWhiteSpace(settings.WatchPath)
             ? "/sdcard/Music/Podcasts/" : settings.WatchPath.Trim();
+        settings.YtDlpPath = string.IsNullOrWhiteSpace(settings.YtDlpPath) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "yt-dlp.exe") : settings.YtDlpPath.Trim();
+        settings.FfmpegPath = settings.FfmpegPath?.Trim() ?? string.Empty;
         if (settings.Mp3BitrateKbps is not (128 or 192 or 256 or 320))
             settings.Mp3BitrateKbps = 320;
         return settings;
