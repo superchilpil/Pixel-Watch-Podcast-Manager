@@ -1,0 +1,40 @@
+name: CI - Build and Test
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Build, test, and package test outputs
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore PixelWatchPodcastManager.sln
+      - run: dotnet build PixelWatchPodcastManager.sln --configuration Release --no-restore
+      - name: Run tests and collect coverage
+        run: dotnet test tests/PixelWatchPodcastManager.Core.Tests/PixelWatchPodcastManager.Core.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory TestResults --collect:"XPlat Code Coverage"
+      - name: Upload test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ github.run_number }}
+          path: TestResults/**
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output-${{ github.run_number }}
+          path: |
+            src/PixelWatchPodcastManager.App/bin/Release/**
+            src/PixelWatchPodcastManager.Core/bin/Release/**
+          if-no-files-found: warn
+          retention-days: 14
