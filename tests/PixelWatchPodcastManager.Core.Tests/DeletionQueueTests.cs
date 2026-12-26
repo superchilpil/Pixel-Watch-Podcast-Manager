@@ -1,10 +1,54 @@
-using Xunit;
 using PixelWatchPodcastManager.Core.Services;
+using Xunit;
+
 namespace PixelWatchPodcastManager.Core.Tests;
+
 public sealed class DeletionQueueTests
 {
-    [Fact] public void PcDeletionAlwaysQueuesWatchCopy() { var q=new DeletionQueue(); var item=q.QueuePcDeletion("youtube-123","/sdcard/Music/Podcasts/episode.mp3"); Assert.Single(q.Pending); Assert.Equal("youtube-123",item.VideoId); }
-    [Fact] public void SuccessfulWatchDeletionResolvesQueueEntry() { var q=new DeletionQueue(); q.QueuePcDeletion("youtube-123","/watch/episode.mp3"); Assert.True(q.ResolveAfterWatchDelete("youtube-123")); Assert.Empty(q.Pending); }
-    [Fact] public void RestoringPcEpisodeCancelsPendingWatchDeletion() { var q=new DeletionQueue(); q.QueuePcDeletion("youtube-123","/watch/episode.mp3"); Assert.True(q.CancelByRestoringPcEpisode("youtube-123")); Assert.Empty(q.Pending); }
-    [Fact] public void DuplicateQueueRequestDoesNotDuplicateEntry() { var q=new DeletionQueue(); q.QueuePcDeletion("youtube-123","/watch/old.mp3"); q.QueuePcDeletion("youtube-123","/watch/new.mp3"); Assert.Single(q.Pending); Assert.Equal("/watch/new.mp3",q.Pending.Single().RemotePath); }
+    [Fact]
+    public void PcDeletionAlwaysQueuesWatchCopy()
+    {
+        var queue = new DeletionQueue();
+        var item = queue.QueuePcDeletion(
+            "youtube-123",
+            @"C:\Podcasts\episode.mp3",
+            "/sdcard/Music/Podcasts/episode.mp3");
+
+        Assert.Single(queue.Pending);
+        Assert.Equal(@"C:\Podcasts\episode.mp3", item.LocalPath);
+        Assert.Equal("/sdcard/Music/Podcasts/episode.mp3", item.RemotePath);
+        Assert.Equal("episode.mp3", item.FileName);
+    }
+
+    [Fact]
+    public void SuccessfulWatchDeletionResolvesQueueEntry()
+    {
+        var queue = new DeletionQueue();
+        queue.QueuePcDeletion("youtube-123", @"C:\Podcasts\episode.mp3", "/watch/episode.mp3");
+
+        Assert.True(queue.ResolveAfterWatchDelete("youtube-123"));
+        Assert.Empty(queue.Pending);
+    }
+
+    [Fact]
+    public void RestoringPcEpisodeCancelsPendingWatchDeletion()
+    {
+        var queue = new DeletionQueue();
+        queue.QueuePcDeletion("youtube-123", @"C:\Podcasts\episode.mp3", "/watch/episode.mp3");
+
+        Assert.True(queue.CancelByRestoringPcEpisode("youtube-123"));
+        Assert.Empty(queue.Pending);
+    }
+
+    [Fact]
+    public void DuplicateQueueRequestReplacesEntryWithoutDuplicatingIt()
+    {
+        var queue = new DeletionQueue();
+        queue.QueuePcDeletion("youtube-123", @"C:\Podcasts\old.mp3", "/watch/old.mp3");
+        queue.QueuePcDeletion("youtube-123", @"C:\Podcasts\new.mp3", "/watch/new.mp3");
+
+        var item = Assert.Single(queue.Pending);
+        Assert.Equal("/watch/new.mp3", item.RemotePath);
+        Assert.Equal("new.mp3", item.FileName);
+    }
 }
