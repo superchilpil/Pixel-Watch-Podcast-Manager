@@ -3,6 +3,10 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using System.Net.Http;
+using System.Diagnostics;
+using System.Text.Json;
+using Forms = System.Windows.Forms;
 using PixelWatchPodcastManager.Core.Models;
 using PixelWatchPodcastManager.Core.Services;
 
@@ -21,10 +25,17 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<LibraryRow> _library = new();
     private bool _busy;
     private readonly DispatcherTimer _playlistTimer = new();
+    private Forms.NotifyIcon? _trayIcon;
+    private bool _allowExit;
+    private static readonly HttpClient UpdateHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private const string CurrentVersion = "1.0.0";
+    private const string ReleasesApi = "https://api.github.com/repos/superchilpil/Pixel-Watch-Podcast-Manager/releases/latest";
 
     public MainWindow()
     {
         InitializeComponent();
+        Pages.SelectedIndex = 0;
+        PageTitle.Text = "Dashboard";
         _settings = _settingsService.Load();
         Directory.CreateDirectory(_settings.LibraryPath);
         _settingsService.Save(_settings);
@@ -47,11 +58,15 @@ public partial class MainWindow : Window
 
         RefreshPending();
         RefreshDashboard();
+        ConfigureTrayIcon();
     }
 
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        Pages.SelectedIndex = 0;
+        PageTitle.Text = "Dashboard";
+        ConfigurePlaylistTimer();
         var bootstrapper = new ToolBootstrapper();
         var missing = new List<string>();
         if (!File.Exists(_settings.AdbPath) && !bootstrapper.IsAdbInstalled) missing.Add("Android Platform Tools (ADB)");
@@ -173,6 +188,100 @@ public partial class MainWindow : Window
     }
     private void RefreshPending() => PendingGrid.ItemsSource = _db.GetPendingDeletions();
 
+
+    private void ConfigureTrayIcon()
+    {
+        if (_trayIcon is not null) return;
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Open Wear OS Podcast Manager", null, (_, _) => RestoreFromTray());
+        menu.Items.Add("Check playlists for updates", null, async (_, _) => await CheckEnabledPlaylistsAsync(allEnabled: true));
+        menu.Items.Add("Push missing files to connected watch", null, async (_, _) => await PushLibraryFromTrayAsync());
+        menu.Items.Add("Check for application updates", null, async (_, _) => await CheckForUpdatesAsync());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("Exit", null, (_, _) => ExitApplication());
+        _trayIcon = new Forms.NotifyIcon
+        {
+            Text = "Wear OS Podcast Manager",
+            Icon = System.Drawing.SystemIcons.Application,
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        _trayIcon.DoubleClick += (_, _) => RestoreFromTray();
+    }
+
+    private void MainWindow_StateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState != WindowState.Minimized) return;
+        Hide();
+        _trayIcon?.ShowBalloonTip(1800, "Wear OS Podcast Manager",
+            "The app is still running in the notification area.", Forms.ToolTipIcon.Info);
+    }
+
+    private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_allowExit) return;
+        e.Cancel = true;
+        Hide();
+    }
+
+    private void RestoreFromTray()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void ExitApplication()
+    {
+        _allowExit = true;
+        _trayIcon?.Dispose();
+        _trayIcon = null;
+        Close();
+    }
+
+    private async Task PushLibraryFromTrayAsync()
+    {
+        RestoreFromTray();
+        await PushLibraryAsync(confirm: true);
+    }
+
+    private async void CheckForUpdates_Click(object sender, RoutedEventArgs e) =>
+        await CheckForUpdatesAsync();
+
+    private async Task CheckForUpdatesAsync()
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesApi);
+            request.Headers.UserAgent.ParseAdd("WearOS-Podcast-Manager");
+            using var response = await UpdateHttp.SendAsync(request);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                MessageBox.Show("No published release is available yet.", "Check for updates");
+                return;
+            }
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var tag = json.RootElement.GetProperty("tag_name").GetString() ?? string.Empty;
+            var url = json.RootElement.GetProperty("html_url").GetString() ?? "https://github.com/superchilpil/Pixel-Watch-Podcast-Manager/releases";
+            var latest = tag.TrimStart('v', 'V');
+            if (Version.TryParse(latest, out var latestVersion) && Version.TryParse(CurrentVersion, out var currentVersion)
+                && latestVersion > currentVersion)
+            {
+                if (MessageBox.Show($"Version {tag} is available. You are running {CurrentVersion}.\n\nOpen the download page?",
+                    "Update available", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            else
+                MessageBox.Show($"You are running the latest version ({CurrentVersion}).", "Check for updates");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Could not check for updates.\n\n{ex.Message}", "Update check failed",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void Dashboard_Click(object s, RoutedEventArgs e) => SetPage("Dashboard", 0);
     private void Playlists_Click(object s, RoutedEventArgs e) => SetPage("Playlists", 1);
     private void Library_Click(object s, RoutedEventArgs e) => SetPage("Library", 2);
@@ -183,7 +292,7 @@ public partial class MainWindow : Window
     {
         if (_busy) return;
         var url = PlaylistUrl.Text.Trim();
-        var title = PlaylistTitle.Text.Trim();
+        string title;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
             || !(uri.Host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase)
                 || uri.Host.EndsWith("youtu.be", StringComparison.OrdinalIgnoreCase)))
@@ -201,13 +310,13 @@ public partial class MainWindow : Window
                 _ytDlp = CreateYtDlpService();
                 title = await _ytDlp.GetPlaylistTitleAsync(url) ?? string.Empty;
                 if (string.IsNullOrWhiteSpace(title))
-                    throw new InvalidDataException("YouTube did not return a playlist name. Enter a name manually and try again.");
+                    throw new InvalidDataException("YouTube did not return a playlist name. Check the playlist URL and try again.");
             }
 
             _db.AddPlaylist(url, title);
             RefreshPlaylists();
             PlaylistUrl.Clear();
-            PlaylistTitle.Clear();
+
             EpisodeStatus.Text = "Playlist added.";
             SetStatus("Playlist added.");
             RefreshDashboard();
@@ -573,7 +682,9 @@ public partial class MainWindow : Window
         catch (Exception ex) { WatchStatus.Text = ex.Message; SetStatus("Watch scan failed."); }
     }
 
-    private async void PushLibrary_Click(object s, RoutedEventArgs e)
+    private async void PushLibrary_Click(object s, RoutedEventArgs e) => await PushLibraryAsync(confirm: true);
+
+    private async Task PushLibraryAsync(bool confirm)
     {
         if (_busy) return;
         if (!Directory.Exists(_settings.LibraryPath))
@@ -582,7 +693,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (MessageBox.Show("Push every MP3 missing from the Pixel Watch? Existing files will be left untouched. Each transfer will be verified by file size.",
+        if (confirm && MessageBox.Show("Push every MP3 missing from the connected watch? Existing files will be left untouched.",
             "Confirm watch sync", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
 
         SetBusy(true);
@@ -686,6 +797,7 @@ public partial class MainWindow : Window
         _playlistTimer.Stop();
         if (!_settings.AutoCheckEnabled) return;
         _playlistTimer.Interval = TimeSpan.FromHours(Math.Max(1, _settings.CheckIntervalHours));
+        _playlistTimer.Tick -= PlaylistTimer_Tick;
         _playlistTimer.Tick += PlaylistTimer_Tick;
         _playlistTimer.Start();
     }
