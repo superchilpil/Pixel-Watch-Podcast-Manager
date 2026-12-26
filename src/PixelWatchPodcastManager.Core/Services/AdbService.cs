@@ -115,20 +115,49 @@ public sealed class AdbService
             device, manufacturer);
     }
 
-    public async Task<string> DiscoverAsync(CancellationToken token = default)
+    public async Task<string> GetMdnsServicesAsync(CancellationToken token = default)
     {
         await RunAsync(new[] { "start-server" }, token);
-        var services = await RunAsync(new[] { "mdns", "services" }, token);
+        return await RunAsync(new[] { "mdns", "services" }, token);
+    }
 
-        var endpoint = services
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+    public static IReadOnlyList<string> ParseMdnsEndpoints(string services, string serviceType) =>
+        services.Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Trim())
-            .Where(line => line.Contains("_adb-tls-connect._tcp", StringComparison.Ordinal))
-            .Select(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault())
-            .FirstOrDefault(value => value is not null && value.Contains(':'));
+            .Where(line => line.Contains(serviceType, StringComparison.Ordinal))
+            .Select(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).LastOrDefault())
+            .Where(endpoint => !string.IsNullOrWhiteSpace(endpoint) && endpoint.Contains(':'))
+            .Select(endpoint => endpoint!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-        if (endpoint is not null)
-            await RunAsync(new[] { "connect", endpoint }, token);
+    public async Task PairAsync(string pairingEndpoint, string pairingCode, CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(pairingEndpoint) || !pairingEndpoint.Contains(':'))
+            throw new ArgumentException("Enter a valid pairing address in IP:port format.", nameof(pairingEndpoint));
+        if (pairingCode.Length != 6 || pairingCode.Any(character => !char.IsDigit(character)))
+            throw new ArgumentException("The pairing code must contain exactly six digits.", nameof(pairingCode));
+
+        var output = await RunAsync(new[] { "pair", pairingEndpoint.Trim(), pairingCode }, token);
+        if (!output.Contains("Successfully paired", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"ADB did not confirm pairing. {output.Trim()}");
+    }
+
+    public async Task ConnectAsync(string connectEndpoint, CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(connectEndpoint) || !connectEndpoint.Contains(':'))
+            throw new ArgumentException("Enter a valid debugging address in IP:port format.", nameof(connectEndpoint));
+        await RunAsync(new[] { "connect", connectEndpoint.Trim() }, token);
+    }
+
+    public async Task<string> DiscoverAsync(CancellationToken token = default)
+    {
+        var services = await GetMdnsServicesAsync(token);
+        var endpoints = ParseMdnsEndpoints(services, "_adb-tls-connect._tcp");
+        if (endpoints.Count == 1)
+            await ConnectAsync(endpoints[0], token);
+        else if (endpoints.Count > 1)
+            throw new InvalidOperationException("Multiple wireless debugging endpoints were found. Pair or connect to the intended watch manually.");
 
         var devices = await RunAsync(new[] { "devices", "-l" }, token);
         return $"mDNS services:\n{services}\nADB devices:\n{devices}";
