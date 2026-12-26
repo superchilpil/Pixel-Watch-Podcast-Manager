@@ -26,6 +26,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _settings = _settingsService.Load();
+        Directory.CreateDirectory(_settings.LibraryPath);
+        _settingsService.Save(_settings);
         _adb = new AdbService(_settings.AdbPath);
         _ytDlp = new YtDlpService(_settings.YtDlpPath, _settings.FfmpegPath);
 
