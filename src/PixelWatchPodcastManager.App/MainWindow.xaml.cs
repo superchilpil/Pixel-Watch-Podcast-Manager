@@ -115,7 +115,14 @@ public partial class MainWindow : Window
     private void SetStatus(string text) => StatusText.Text = text;
     private void RefreshDashboard() => DashboardSummary.Text =
         $"Playlists: {_db.GetPlaylists().Count}\nLocal MP3 files: {_library.Count}\nDiscovered / queued episodes: {_db.GetEpisodes(false).Count}\nPending watch deletions: {_db.GetPendingDeletions().Count}\n\nThe PC library is the source of truth.";
-    private void RefreshPlaylists() => PlaylistGrid.ItemsSource = _db.GetPlaylists();
+    private void RefreshPlaylists()
+    {
+        var selectedId = (PlaylistGrid.SelectedItem as Playlist)?.Id;
+        PlaylistGrid.ItemsSource = _db.GetPlaylists();
+        if (selectedId is not null)
+            PlaylistGrid.SelectedItem = ((IEnumerable<Playlist>)PlaylistGrid.ItemsSource)
+                .FirstOrDefault(playlist => playlist.Id == selectedId.Value);
+    }
     private void RefreshEpisodes()
     {
         var selectedPlaylist = PlaylistGrid.SelectedItem as Playlist;
