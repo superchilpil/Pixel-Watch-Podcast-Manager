@@ -102,6 +102,8 @@ public sealed class ToolBootstrapper
         var lines = File.ReadAllLines(pth).Where(line => !line.TrimStart().StartsWith("#import site", StringComparison.Ordinal)).ToList();
         if (!lines.Any(line => line.Trim().Equals("import site", StringComparison.Ordinal)))
             lines.Add("import site");
+        if (!lines.Any(line => line.Trim().Equals("Lib\\site-packages", StringComparison.OrdinalIgnoreCase)))
+            lines.Add("Lib\\site-packages");
         File.WriteAllLines(pth, lines);
 
         var getPip = Path.Combine(directory, "get-pip.py");
