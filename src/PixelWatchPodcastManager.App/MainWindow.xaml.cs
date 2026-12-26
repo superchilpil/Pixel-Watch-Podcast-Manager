@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private bool _busy;
     private readonly DispatcherTimer _playlistTimer = new();
     private Forms.NotifyIcon? _trayIcon;
+    private System.Drawing.Icon? _trayAppIcon;
     private bool _allowExit;
     private static readonly HttpClient UpdateHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
     private const string CurrentVersion = "1.0.0";
@@ -199,10 +200,16 @@ public partial class MainWindow : Window
         menu.Items.Add("Check for application updates", null, async (_, _) => await CheckForUpdatesAsync());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitApplication());
+        var iconResource = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/WearOsPodcastManager.ico"));
+        if (iconResource is not null)
+        {
+            using (iconResource.Stream)
+                _trayAppIcon = new System.Drawing.Icon(iconResource.Stream);
+        }
         _trayIcon = new Forms.NotifyIcon
         {
             Text = "Wear OS Podcast Manager",
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = _trayAppIcon ?? System.Drawing.SystemIcons.Application,
             ContextMenuStrip = menu,
             Visible = true
         };
@@ -236,6 +243,8 @@ public partial class MainWindow : Window
         _allowExit = true;
         _trayIcon?.Dispose();
         _trayIcon = null;
+        _trayAppIcon?.Dispose();
+        _trayAppIcon = null;
         Close();
     }
 
