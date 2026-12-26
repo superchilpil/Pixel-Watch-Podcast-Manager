@@ -16,6 +16,7 @@ OutputBaseFilename=WearOSPodcastManager-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\src\PixelWatchPodcastManager.App\Assets\WearOsPodcastManager.ico
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
