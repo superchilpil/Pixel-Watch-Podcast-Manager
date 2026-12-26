@@ -60,7 +60,11 @@ public partial class MainWindow : Window
             || (Directory.Exists(_settings.FfmpegPath) && File.Exists(Path.Combine(_settings.FfmpegPath, "ffmpeg.exe")));
         if (!ffmpegConfigured && !bootstrapper.IsFfmpegInstalled) missing.Add("FFmpeg");
 
-        if (missing.Count == 0) return;
+        if (missing.Count == 0)
+        {
+            await RefreshDashboardWatchStatusAsync();
+            return;
+        }
 
         var message = "The following required tools are missing:\n\n"
             + string.Join("\n", missing.Select(name => "• " + name))
@@ -70,6 +74,7 @@ public partial class MainWindow : Window
             != MessageBoxResult.Yes)
         {
             SetStatus("Tool setup skipped. Configure the executable paths in Settings when ready.");
+            await RefreshDashboardWatchStatusAsync();
             return;
         }
 
@@ -93,6 +98,7 @@ public partial class MainWindow : Window
             SetStatus("ADB, yt-dlp and FFmpeg are installed and ready.");
             MessageBox.Show("All required tools were installed successfully.", "Setup complete",
                 MessageBoxButton.OK, MessageBoxImage.Information);
+            await RefreshDashboardWatchStatusAsync();
         }
         catch (Exception ex)
         {
@@ -110,7 +116,41 @@ public partial class MainWindow : Window
     private void RefreshDashboard() => DashboardSummary.Text =
         $"Playlists: {_db.GetPlaylists().Count}\nLocal MP3 files: {_library.Count}\nDiscovered / queued episodes: {_db.GetEpisodes(false).Count}\nPending watch deletions: {_db.GetPendingDeletions().Count}\n\nThe PC library is the source of truth.";
     private void RefreshPlaylists() => PlaylistGrid.ItemsSource = _db.GetPlaylists();
-    private void RefreshEpisodes() => EpisodeGrid.ItemsSource = _db.GetEpisodes();
+    private void RefreshEpisodes()
+    {
+        var selectedPlaylist = PlaylistGrid.SelectedItem as Playlist;
+        var episodes = _db.GetEpisodes()
+            .Where(episode => selectedPlaylist is null || episode.PlaylistId == selectedPlaylist.Id)
+            .ToList();
+        EpisodeGrid.ItemsSource = episodes;
+    }
+
+    private void PlaylistGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshEpisodes();
+
+    private async void DashboardCheck_Click(object sender, RoutedEventArgs e) =>
+        await CheckEnabledPlaylistsAsync(allEnabled: true);
+
+    private async void DashboardDownload_Click(object sender, RoutedEventArgs e) =>
+        await DownloadEpisodesAsync(_db.GetEpisodes(includeDownloaded: false));
+
+    private async void RefreshDashboardWatch_Click(object sender, RoutedEventArgs e) =>
+        await RefreshDashboardWatchStatusAsync();
+
+    private async Task RefreshDashboardWatchStatusAsync()
+    {
+        try
+        {
+            _adb = new AdbService(_settings.AdbPath);
+            var watch = await _adb.GetConnectedWatchInfoAsync();
+            DashboardWatchStatus.Text = watch is null
+                ? "Watch status: Disconnected"
+                : $"Watch status: Connected — {watch.Manufacturer} {watch.Model} ({watch.Device})";
+        }
+        catch (Exception ex)
+        {
+            DashboardWatchStatus.Text = $"Watch status: Unavailable — {ex.Message}";
+        }
+    }
     private void RefreshPending() => PendingGrid.ItemsSource = _db.GetPendingDeletions();
 
     private void Dashboard_Click(object s, RoutedEventArgs e) => SetPage("Dashboard", 0);
@@ -265,13 +305,138 @@ public partial class MainWindow : Window
     {
         if (_busy) return;
         var selected = EpisodeGrid.SelectedItems.Cast<EpisodeRecord>()
-            .Where(e => !string.Equals(e.Status, "Downloaded", StringComparison.OrdinalIgnoreCase)).ToList();
+            .Where(episode => !string.Equals(episode.Status, "Downloaded", StringComparison.OrdinalIgnoreCase)).ToList();
         if (selected.Count == 0)
         {
             EpisodeStatus.Text = "Select one or more episodes that have not been downloaded.";
             return;
         }
         await DownloadEpisodesAsync(selected);
+    }
+
+    private async void DownloadSyncSelected_Click(object s, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        var selected = EpisodeGrid.SelectedItems.Cast<EpisodeRecord>().ToList();
+        if (selected.Count == 0)
+        {
+            EpisodeStatus.Text = "Select one or more videos to download and sync.";
+            return;
+        }
+
+        var pending = selected.Where(episode =>
+            !string.Equals(episode.Status, "Downloaded", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (pending.Count > 0)
+            await DownloadEpisodesAsync(pending);
+
+        var selectedIds = selected.Select(episode => episode.Id).ToHashSet();
+        var current = _db.GetEpisodes().Where(episode => selectedIds.Contains(episode.Id)).ToList();
+        await SyncSelectedEpisodesAsync(current);
+    }
+
+    private async Task SyncSelectedEpisodesAsync(IReadOnlyList<EpisodeRecord> episodes)
+    {
+        var ready = episodes.Where(episode =>
+            string.Equals(episode.Status, "Downloaded", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (ready.Count == 0)
+        {
+            EpisodeStatus.Text = "None of the selected videos has a downloaded MP3 to sync.";
+            return;
+        }
+
+        SetBusy(true);
+        var transferred = 0;
+        var skipped = 0;
+        var failed = 0;
+        try
+        {
+            _adb = new AdbService(SettingsAdbPath.Text.Trim());
+            var watchListing = await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
+            var watchPaths = watchListing.Split(new[] { '\\r', '\\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(path => path.Trim()).Where(path => path.StartsWith('/'))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var episode in ready)
+            {
+                try
+                {
+                    var local = episode.LocalFilePath;
+                    if (string.IsNullOrWhiteSpace(local) || !File.Exists(local))
+                    {
+                        var folder = Path.Combine(_settings.LibraryPath, MakeSafeFolderName(episode.PlaylistTitle));
+                        local = Directory.Exists(folder)
+                            ? Directory.EnumerateFiles(folder, "*.mp3").FirstOrDefault(path =>
+                                Path.GetFileNameWithoutExtension(path).EndsWith($"[{episode.VideoId}]", StringComparison.OrdinalIgnoreCase))
+                            : null;
+                    }
+                    if (string.IsNullOrWhiteSpace(local) || !File.Exists(local))
+                        throw new FileNotFoundException("The downloaded MP3 could not be found on the PC.");
+
+                    var relative = Path.GetRelativePath(_settings.LibraryPath, local).Replace('\\\\', '/');
+                    var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
+                    if (watchPaths.Contains(remote))
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    await _adb.PushFileAsync(local, remote);
+                    transferred++;
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    EpisodeStatus.Text = $"{episode.Title}: {ex.Message}";
+                }
+            }
+
+            await RefreshWatchAfterDelete();
+            EpisodeStatus.Text = $"Selected sync complete. Transferred: {transferred}; already on watch: {skipped}; failed: {failed}.";
+            SetStatus(EpisodeStatus.Text);
+        }
+        catch (Exception ex)
+        {
+            EpisodeStatus.Text = ex.Message;
+            SetStatus("Selected video sync failed.");
+        }
+        finally { SetBusy(false); }
+    }
+
+    private void DeleteSelectedVideos_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = EpisodeGrid.SelectedItems.Cast<EpisodeRecord>().ToList();
+        if (selected.Count == 0) return;
+        if (MessageBox.Show($"Delete {selected.Count} selected video record(s), remove any downloaded PC files, and queue matching watch deletions?",
+            "Confirm video deletion", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
+        foreach (var episode in selected)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(episode.LocalFilePath))
+                {
+                    var local = episode.LocalFilePath;
+                    var relative = Path.GetRelativePath(_settings.LibraryPath, local).Replace('\\\\', '/');
+                    if (!relative.StartsWith("..", StringComparison.Ordinal))
+                    {
+                        var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
+                        _db.QueueDeletion(local, remote, Path.GetFileName(local));
+                    }
+                    if (File.Exists(local)) File.Delete(local);
+                }
+                _db.DeleteEpisode(episode.Id);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Could not delete '{episode.Title}': {ex.Message}", "Video deletion failed");
+            }
+        }
+
+        RefreshEpisodes();
+        RefreshPending();
+        ScanLibrary_Click(this, new RoutedEventArgs());
+        RefreshDashboard();
+        SetStatus("Selected videos deleted; downloaded watch copies queued for removal.");
     }
 
     private async Task DownloadEpisodesAsync(IReadOnlyList<EpisodeRecord> episodes)
@@ -356,6 +521,7 @@ public partial class MainWindow : Window
             var result = await _adb.DiscoverAsync();
             WatchStatus.Text = result;
             SetStatus("ADB discovery complete.");
+            await RefreshDashboardWatchStatusAsync();
         }
         catch (Exception ex) { WatchStatus.Text = ex.Message; SetStatus("ADB discovery failed."); }
     }
