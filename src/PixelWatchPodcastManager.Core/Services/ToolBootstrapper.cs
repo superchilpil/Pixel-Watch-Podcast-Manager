@@ -84,7 +84,8 @@ public sealed class ToolBootstrapper
             throw new InvalidDataException("One or more required tools or PO-token providers failed installation.");
 
         // A final import check catches broken/incomplete package installs before the app attempts a download.
-        await RunProcessAsync(python, new[] { "-c", "import yt_dlp; import bgutil_ytdlp_pot_provider; import yt_dlp_getpot_wpc; print(yt_dlp.version.__version__)" }, Path.GetDirectoryName(python)!, token);
+        await RunProcessAsync(python, new[] { "-m", "yt_dlp", "--version" }, Path.GetDirectoryName(python)!, token);
+        await RunProcessAsync(python, new[] { "-m", "pip", "show", "bgutil-ytdlp-pot-provider", "yt-dlp-getpot-wpc" }, Path.GetDirectoryName(python)!, token);
         return new ToolInstallResult(adb, python, ffmpeg, python, node, server);
     }
 
