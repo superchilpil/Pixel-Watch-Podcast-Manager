@@ -23,15 +23,21 @@ jobs:
         run: |
           choco install innosetup --no-progress -y
           & "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe" installer/WearOsPodcastManager.iss
-      - name: Create release ZIP
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          $installer = "installer/installer-output/PixelWatchPodcastManager-Setup.exe"
+          if (-not (Test-Path $installer)) { throw "Installer was not generated at $installer" }
+      - name: Create standalone release ZIP
         shell: pwsh
-        run: Compress-Archive -Path publish/win-x64/* -DestinationPath PixelWatchPodcastManager-win-x64.zip -Force
-      - name: Upload publish and test artifacts
+        run: |
+          Compress-Archive -Path publish/win-x64/* -DestinationPath PixelWatchPodcastManager-win-x64.zip -Force
+          if (-not (Test-Path "PixelWatchPodcastManager-win-x64.zip")) { throw "Standalone ZIP was not generated." }
+      - name: Upload standalone and installer artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PixelWatchPodcastManager-win-x64-${{ github.run_number }}
+          name: PixelWatchPodcastManager-Windows-${{ github.run_number }}
           path: |
             PixelWatchPodcastManager-win-x64.zip
+            installer/installer-output/PixelWatchPodcastManager-Setup.exe
             TestResults/**
           if-no-files-found: error
           retention-days: 30
