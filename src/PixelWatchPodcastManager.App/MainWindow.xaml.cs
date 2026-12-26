@@ -332,7 +332,7 @@ public partial class MainWindow : Window
         {
             _adb = new AdbService(SettingsAdbPath.Text.Trim());
             var watchListing = await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
-            var watchPaths = watchListing.Split(new[] { '\\r', '\\n' }, StringSplitOptions.RemoveEmptyEntries)
+            var watchPaths = watchListing.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(path => path.Trim()).Where(path => path.StartsWith('/'))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -371,7 +371,7 @@ public partial class MainWindow : Window
     private async Task RefreshWatchAfterDelete()
     {
         var result = await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
-        var rows = result.Split(new[] { '\\r', '\\n' }, StringSplitOptions.RemoveEmptyEntries)
+        var rows = result.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
             .Select(x => x.Trim()).Where(x => x.StartsWith('/'))
             .Select(x => new WatchFileRow(Path.GetFileName(x), x)).ToList();
         WatchGrid.ItemsSource = rows;
