@@ -30,6 +30,20 @@ public sealed class PodcastDatabase
                 Enabled INTEGER NOT NULL DEFAULT 1,
                 LastChecked TEXT NULL);
 
+            CREATE TABLE IF NOT EXISTS Episodes(
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                VideoId TEXT NOT NULL UNIQUE,
+                Title TEXT NOT NULL,
+                PlaylistId INTEGER NOT NULL,
+                WebpageUrl TEXT NOT NULL,
+                Status TEXT NOT NULL DEFAULT 'Discovered',
+                LocalFilePath TEXT NULL,
+                PublishedAt TEXT NULL,
+                DiscoveredAt TEXT NOT NULL,
+                LastError TEXT NULL);
+
+            CREATE INDEX IF NOT EXISTS IX_Episodes_Status ON Episodes(Status);
+
             CREATE TABLE IF NOT EXISTS PendingWatchDeletions(
                 Id INTEGER PRIMARY KEY AUTOINCREMENT,
                 LocalPath TEXT NOT NULL,
@@ -146,4 +160,88 @@ public sealed class PodcastDatabase
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
     }
+
+    public int AddDiscoveredEpisodes(long playlistId, IEnumerable<DiscoveredVideo> videos)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+        var added = 0;
+        foreach (var video in videos)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT OR IGNORE INTO Episodes(VideoId, Title, PlaylistId, WebpageUrl, Status, PublishedAt, DiscoveredAt)
+                VALUES($id, $title, $playlist, $url, 'Discovered', $published, $discovered)
+                """;
+            command.Parameters.AddWithValue("$id", video.VideoId);
+            command.Parameters.AddWithValue("$title", video.Title);
+            command.Parameters.AddWithValue("$playlist", playlistId);
+            command.Parameters.AddWithValue("$url", video.WebpageUrl);
+            command.Parameters.AddWithValue("$published", video.PublishedAt?.ToString("O") ?? (object)DBNull.Value);
+            command.Parameters.AddWithValue("$discovered", DateTimeOffset.UtcNow.ToString("O"));
+            added += command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        return added;
+    }
+
+    public List<EpisodeRecord> GetEpisodes(bool includeDownloaded = true)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT e.Id, e.VideoId, e.Title, e.PlaylistId, COALESCE(p.Title, 'Removed playlist'),
+                   e.WebpageUrl, e.Status, e.LocalFilePath, e.PublishedAt, e.DiscoveredAt, e.LastError
+            FROM Episodes e LEFT JOIN Playlists p ON p.Id = e.PlaylistId
+            WHERE ($includeDownloaded = 1 OR e.Status <> 'Downloaded')
+            ORDER BY e.DiscoveredAt DESC
+            """;
+        command.Parameters.AddWithValue("$includeDownloaded", includeDownloaded ? 1 : 0);
+        using var reader = command.ExecuteReader();
+        var result = new List<EpisodeRecord>();
+        while (reader.Read())
+        {
+            result.Add(new EpisodeRecord(
+                reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
+                reader.GetInt64(3), reader.GetString(4), reader.GetString(5),
+                reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7),
+                reader.IsDBNull(8) ? null : DateTimeOffset.Parse(reader.GetString(8)),
+                DateTimeOffset.Parse(reader.GetString(9)),
+                reader.IsDBNull(10) ? null : reader.GetString(10)));
+        }
+        return result;
+    }
+
+    public void SetEpisodeStatus(long id, string status, string? localFilePath = null, string? error = null)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE Episodes SET Status = $status,
+                LocalFilePath = COALESCE($path, LocalFilePath),
+                LastError = $error
+            WHERE Id = $id
+            """;
+        command.Parameters.AddWithValue("$status", status);
+        command.Parameters.AddWithValue("$path", localFilePath is null ? DBNull.Value : localFilePath);
+        command.Parameters.AddWithValue("$error", error is null ? DBNull.Value : error);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    public void UpdatePlaylistChecked(long playlistId)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Playlists SET LastChecked = $checked WHERE Id = $id";
+        command.Parameters.AddWithValue("$checked", DateTimeOffset.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$id", playlistId);
+        command.ExecuteNonQuery();
+    }
+
 }
