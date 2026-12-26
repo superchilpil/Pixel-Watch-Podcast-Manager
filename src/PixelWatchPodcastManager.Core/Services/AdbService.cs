@@ -9,8 +9,11 @@ public sealed class AdbService
     public AdbService(string adbPath) => _adbPath = adbPath;
     public bool Available => File.Exists(_adbPath);
 
-    public Task<string> RunAsync(string arguments, CancellationToken token = default)
+    private async Task<string> RunArgumentsAsync(IEnumerable<string> arguments, CancellationToken token)
     {
+        if (!Available)
+            throw new FileNotFoundException("ADB executable not found. Set its path in Settings.", _adbPath);
+
         var startInfo = new ProcessStartInfo(_adbPath)
         {
             UseShellExecute = false,
@@ -18,49 +21,8 @@ public sealed class AdbService
             RedirectStandardError = true,
             CreateNoWindow = true
         };
-
-        // Split is intentionally avoided: all callers use the argument-list overload below.
-        foreach (var argument in ParseArguments(arguments))
+        foreach (var argument in arguments)
             startInfo.ArgumentList.Add(argument);
-
-        return RunProcessAsync(startInfo, token);
-    }
-
-    private static IEnumerable<string> ParseArguments(string arguments)
-    {
-        // Retain the existing string-based public API while parsing Windows-style quoted arguments.
-        var current = new System.Text.StringBuilder();
-        var inQuotes = false;
-        for (var i = 0; i < arguments.Length; i++)
-        {
-            var ch = arguments[i];
-            if (ch == '"')
-            {
-                inQuotes = !inQuotes;
-                continue;
-            }
-
-            if (char.IsWhiteSpace(ch) && !inQuotes)
-            {
-                if (current.Length > 0)
-                {
-                    yield return current.ToString();
-                    current.Clear();
-                }
-                continue;
-            }
-
-            current.Append(ch);
-        }
-
-        if (current.Length > 0)
-            yield return current.ToString();
-    }
-
-    private async Task<string> RunProcessAsync(ProcessStartInfo startInfo, CancellationToken token)
-    {
-        if (!Available)
-            throw new FileNotFoundException("ADB executable not found. Set its path in Settings.", _adbPath);
 
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("Could not start ADB.");
@@ -68,7 +30,6 @@ public sealed class AdbService
         var stdoutTask = process.StandardOutput.ReadToEndAsync(token);
         var stderrTask = process.StandardError.ReadToEndAsync(token);
         await process.WaitForExitAsync(token);
-
         var stdout = await stdoutTask;
         var stderr = await stderrTask;
 
@@ -78,10 +39,39 @@ public sealed class AdbService
         return stdout;
     }
 
+    public Task<string> RunAsync(string arguments, CancellationToken token = default) =>
+        RunArgumentsAsync(ParseArguments(arguments), token);
+
+    private static IEnumerable<string> ParseArguments(string commandLine)
+    {
+        var current = new System.Text.StringBuilder();
+        var quoted = false;
+        foreach (var character in commandLine)
+        {
+            if (character == '"')
+                quoted = !quoted;
+            else if (char.IsWhiteSpace(character) && !quoted)
+            {
+                if (current.Length > 0)
+                {
+                    yield return current.ToString();
+                    current.Clear();
+                }
+            }
+            else
+                current.Append(character);
+        }
+
+        if (quoted)
+            throw new ArgumentException("ADB command contains unmatched quotes.", nameof(commandLine));
+        if (current.Length > 0)
+            yield return current.ToString();
+    }
+
     public async Task<string> DiscoverAsync(CancellationToken token = default)
     {
-        await RunAsync("start-server", token);
-        var services = await RunAsync("mdns services", token);
+        await RunArgumentsAsync(new[] { "start-server" }, token);
+        var services = await RunArgumentsAsync(new[] { "mdns", "services" }, token);
         var endpoint = services
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Trim())
@@ -90,37 +80,38 @@ public sealed class AdbService
             .FirstOrDefault(value => value is not null && value.Contains(':'));
 
         if (endpoint is not null)
-            await RunAsync($"connect {endpoint}", token);
+            await RunArgumentsAsync(new[] { "connect", endpoint }, token);
 
-        var devices = await RunAsync("devices -l", token);
+        var devices = await RunArgumentsAsync(new[] { "devices", "-l" }, token);
         return $"mDNS services:\n{services}\nADB devices:\n{devices}";
     }
 
     private async Task<string> GetConnectedSerialAsync(CancellationToken token)
     {
-        var devices = await RunAsync("devices", token);
+        var devices = await RunArgumentsAsync(new[] { "devices" }, token);
         var serial = devices
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Trim())
-            .FirstOrDefault(line => line.Contains("\\tdevice", StringComparison.Ordinal));
+            .FirstOrDefault(line => line.EndsWith("\tdevice", StringComparison.Ordinal)
+                || line.EndsWith(" device", StringComparison.Ordinal));
 
         if (serial is null)
             throw new InvalidOperationException(
                 "No authorized ADB device is connected. Enable Wireless debugging and pair/connect the watch first.");
 
-        return serial.Split('\t')[0];
+        return serial.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0];
     }
 
     public async Task<string> ListWatchFilesAsync(string watchPath, CancellationToken token = default)
     {
-        var deviceId = await GetConnectedSerialAsync(token);
-        return await RunAsync($"-s {deviceId} shell find \"{watchPath.TrimEnd('/')} \" -type f".Replace(" \"", "\""), token);
+        var device = await GetConnectedSerialAsync(token);
+        return await RunArgumentsAsync(
+            new[] { "-s", device, "shell", "find", watchPath.TrimEnd('/'), "-type", "f" }, token);
     }
 
     public async Task DeleteRemoteFileAsync(string remotePath, CancellationToken token = default)
     {
-        var deviceId = await GetConnectedSerialAsync(token);
-        var escaped = remotePath.Replace("'", "'\\''");
-        await RunAsync($"-s {deviceId} shell rm -f '{escaped}'", token);
+        var device = await GetConnectedSerialAsync(token);
+        await RunArgumentsAsync(new[] { "-s", device, "shell", "rm", "-f", remotePath }, token);
     }
 }
