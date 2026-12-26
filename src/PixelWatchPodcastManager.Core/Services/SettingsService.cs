@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace PixelWatchPodcastManager.Core.Services;
 
-public sealed class AppSettings
+public static class ToolPaths\n{\n    public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PixelWatchPodcastManager", "Tools");\n    public static string DefaultAdbPath => Path.Combine(Root, "platform-tools", "adb.exe");\n    public static string DefaultYtDlpPath => Path.Combine(Root, "yt-dlp", "yt-dlp.exe");\n    public static string DefaultFfmpegPath => Path.Combine(Root, "ffmpeg", "bin");\n}\n\npublic sealed class AppSettings
 {
     public string LibraryPath { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "Watch Podcasts");
@@ -10,8 +10,8 @@ public sealed class AppSettings
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "platform-tools-latest-windows", "adb.exe");
     public string WatchPath { get; set; } = "/sdcard/Music/Podcasts/";
     public int Mp3BitrateKbps { get; set; } = 320;
-    public string YtDlpPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "yt-dlp.exe");
-    public string FfmpegPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "ffmpeg", "bin");
+    public string YtDlpPath { get; set; } = ToolPaths.DefaultYtDlpPath;
+    public string FfmpegPath { get; set; } = ToolPaths.DefaultFfmpegPath;
     public bool AutoCheckEnabled { get; set; } = true;
     public int CheckIntervalHours { get; set; } = 24;
 }
@@ -63,7 +63,7 @@ public sealed class SettingsService
             ? new AppSettings().AdbPath : settings.AdbPath.Trim();
         settings.WatchPath = string.IsNullOrWhiteSpace(settings.WatchPath)
             ? "/sdcard/Music/Podcasts/" : settings.WatchPath.Trim();
-        settings.YtDlpPath = string.IsNullOrWhiteSpace(settings.YtDlpPath) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "yt-dlp.exe") : settings.YtDlpPath.Trim();
+        settings.YtDlpPath = string.IsNullOrWhiteSpace(settings.YtDlpPath) ? ToolPaths.DefaultYtDlpPath : settings.YtDlpPath.Trim();
         settings.FfmpegPath = settings.FfmpegPath?.Trim() ?? string.Empty;
         if (settings.CheckIntervalHours < 1) settings.CheckIntervalHours = 1;
         if (settings.CheckIntervalHours > 168) settings.CheckIntervalHours = 168;
