@@ -29,7 +29,7 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(_settings.LibraryPath);
         _settingsService.Save(_settings);
         _adb = new AdbService(_settings.AdbPath);
-        _ytDlp = new YtDlpService(_settings.YtDlpPath, _settings.FfmpegPath);
+        _ytDlp = CreateYtDlpService();
 
         PlaylistGrid.ItemsSource = _db.GetPlaylists();
         EpisodeGrid.ItemsSource = _db.GetEpisodes();
@@ -38,7 +38,7 @@ public partial class MainWindow : Window
         LibraryPathLabel.Text = _settings.LibraryPath;
         SettingsLibraryPath.Text = _settings.LibraryPath;
         SettingsAdbPath.Text = _settings.AdbPath;
-        SettingsYtDlpPath.Text = _settings.YtDlpPath;
+        SettingsYtDlpPath.Text = _settings.PythonPath;
         SettingsFfmpegPath.Text = _settings.FfmpegPath;
         SettingsAutoCheck.IsChecked = _settings.AutoCheckEnabled;
         SettingsCheckIntervalHours.Text = _settings.CheckIntervalHours.ToString();
@@ -55,7 +55,7 @@ public partial class MainWindow : Window
         var bootstrapper = new ToolBootstrapper();
         var missing = new List<string>();
         if (!File.Exists(_settings.AdbPath) && !bootstrapper.IsAdbInstalled) missing.Add("Android Platform Tools (ADB)");
-        if (!File.Exists(_settings.YtDlpPath) && !bootstrapper.IsYtDlpInstalled) missing.Add("yt-dlp");
+        if (!bootstrapper.IsYtDlpInstalled) missing.Add("yt-dlp and YouTube PO-token providers");
         var ffmpegConfigured = File.Exists(_settings.FfmpegPath)
             || (Directory.Exists(_settings.FfmpegPath) && File.Exists(Path.Combine(_settings.FfmpegPath, "ffmpeg.exe")));
         if (!ffmpegConfigured && !bootstrapper.IsFfmpegInstalled) missing.Add("FFmpeg");
@@ -79,14 +79,17 @@ public partial class MainWindow : Window
             var progress = new Progress<string>(line => SetStatus(line));
             var installed = await bootstrapper.InstallMissingAsync(progress);
             _settings.AdbPath = installed.AdbPath;
-            _settings.YtDlpPath = installed.YtDlpPath;
+            _settings.PythonPath = installed.PythonPath;
+            _settings.YtDlpPath = ToolPaths.DefaultYtDlpPath;
+            _settings.NodePath = installed.NodePath;
+            _settings.BgutilServerPath = installed.BgutilServerPath;
             _settings.FfmpegPath = installed.FfmpegPath;
             _settingsService.Save(_settings);
             SettingsAdbPath.Text = _settings.AdbPath;
-            SettingsYtDlpPath.Text = _settings.YtDlpPath;
+            SettingsYtDlpPath.Text = _settings.PythonPath;
             SettingsFfmpegPath.Text = _settings.FfmpegPath;
             _adb = new AdbService(_settings.AdbPath);
-            _ytDlp = new YtDlpService(_settings.YtDlpPath, _settings.FfmpegPath);
+            _ytDlp = CreateYtDlpService();
             SetStatus("ADB, yt-dlp and FFmpeg are installed and ready.");
             MessageBox.Show("All required tools were installed successfully.", "Setup complete",
                 MessageBoxButton.OK, MessageBoxImage.Information);
@@ -98,6 +101,9 @@ public partial class MainWindow : Window
                 "Tool setup failed", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
+
+    private YtDlpService CreateYtDlpService() =>
+        new(_settings.PythonPath, _settings.FfmpegPath, _settings.NodePath, _settings.BgutilServerPath);
 
     private void SetPage(string title, int tab) { PageTitle.Text = title; Pages.SelectedIndex = tab; }
     private void SetStatus(string text) => StatusText.Text = text;
@@ -221,7 +227,7 @@ public partial class MainWindow : Window
         var addedTotal = 0;
         try
         {
-            _ytDlp = new YtDlpService(SettingsYtDlpPath.Text.Trim(), SettingsFfmpegPath.Text.Trim());
+            _ytDlp = new YtDlpService(SettingsYtDlpPath.Text.Trim(), SettingsFfmpegPath.Text.Trim(), _settings.NodePath, _settings.BgutilServerPath);
             foreach (var playlist in playlists)
             {
                 EpisodeStatus.Text = $"Checking: {playlist.Title}";
@@ -493,7 +499,7 @@ public partial class MainWindow : Window
     {
         _settings.LibraryPath = SettingsLibraryPath.Text.Trim();
         _settings.AdbPath = SettingsAdbPath.Text.Trim();
-        _settings.YtDlpPath = SettingsYtDlpPath.Text.Trim();
+        _settings.PythonPath = SettingsYtDlpPath.Text.Trim();
         _settings.FfmpegPath = SettingsFfmpegPath.Text.Trim();
         _settings.AutoCheckEnabled = SettingsAutoCheck.IsChecked == true;
         if (!int.TryParse(SettingsCheckIntervalHours.Text.Trim(), out var interval) || interval < 1 || interval > 168)
@@ -511,7 +517,7 @@ public partial class MainWindow : Window
         _playlistTimer.Interval = TimeSpan.FromHours(_settings.CheckIntervalHours);
         if (_settings.AutoCheckEnabled) _playlistTimer.Start();
         _adb = new AdbService(_settings.AdbPath);
-        _ytDlp = new YtDlpService(_settings.YtDlpPath, _settings.FfmpegPath);
+        _ytDlp = CreateYtDlpService();
         LibraryPathLabel.Text = _settings.LibraryPath;
         SetStatus("Settings saved.");
     }
