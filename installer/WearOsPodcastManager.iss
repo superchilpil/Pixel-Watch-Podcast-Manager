@@ -1,5 +1,7 @@
 #define AppName "Pixel Watch Podcast Manager"
-#define AppVersion "1.0.0"
+#ifndef AppVersion
+  #define AppVersion "1.0.0"
+#endif
 #define AppPublisher "superchilpil"
 #define AppExeName "PixelWatchPodcastManager.exe"
 
