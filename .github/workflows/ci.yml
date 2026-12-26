@@ -9,13 +9,12 @@ permissions:
   contents: read
 jobs:
   test:
-    name: Build, test, and package test outputs
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 9.0.x
       - run: dotnet restore PixelWatchPodcastManager.sln
       - run: dotnet build PixelWatchPodcastManager.sln --configuration Release --no-restore
       - name: Run tests and collect coverage
