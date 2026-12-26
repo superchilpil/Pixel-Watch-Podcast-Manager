@@ -6,6 +6,7 @@ using PixelWatchPodcastManager.Core.Models;
 using PixelWatchPodcastManager.Core.Services;
 namespace PixelWatchPodcastManager.App;
 public sealed record LibraryRow(string FileName,string FullPath,double SizeMb,DateTime LastModified);
+public sealed record WatchFileRow(string FileName,string RemotePath);
 public partial class MainWindow : Window
 {
     private readonly PodcastDatabase _db=new();
@@ -71,7 +72,37 @@ public partial class MainWindow : Window
     }
     private async void RefreshWatch_Click(object s,RoutedEventArgs e)
     {
-        try{_adb=new AdbService(SettingsAdbPath.Text.Trim());var result=await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());WatchStatus.Text=result;SetStatus("Watch file listing refreshed.");}catch(Exception ex){WatchStatus.Text=ex.Message;SetStatus("Watch scan failed.");}
+        try
+        {
+            _adb=new AdbService(SettingsAdbPath.Text.Trim());
+            var result=await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
+            var rows=result.Split(new[]{'\\r','\\n'},StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Trim()).Where(x=>x.StartsWith("/")).Select(x=>new WatchFileRow(Path.GetFileName(x),x)).ToList();
+            WatchGrid.ItemsSource=rows;
+            WatchStatus.Text=$"Found {rows.Count} file(s) on the watch.";
+            SetStatus("Watch file listing refreshed.");
+        }
+        catch(Exception ex){WatchStatus.Text=ex.Message;SetStatus("Watch scan failed.");}
+    }
+    private async void DeleteWatchFiles_Click(object s,RoutedEventArgs e)
+    {
+        var selected=WatchGrid.SelectedItems.Cast<WatchFileRow>().ToList();
+        if(selected.Count==0)return;
+        if(MessageBox.Show($"Permanently remove {selected.Count} selected file(s) from the Pixel Watch?","Confirm watch deletion",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        try
+        {
+            _adb=new AdbService(SettingsAdbPath.Text.Trim());
+            foreach(var item in selected) await _adb.DeleteRemoteFileAsync(item.RemotePath);
+            await RefreshWatchAfterDelete();
+            SetStatus("Selected watch files deleted.");
+        }
+        catch(Exception ex){MessageBox.Show(ex.Message,"Watch deletion failed");}
+    }
+    private async Task RefreshWatchAfterDelete()
+    {
+        var result=await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
+        var rows=result.Split(new[]{'\\r','\\n'},StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Trim()).Where(x=>x.StartsWith("/")).Select(x=>new WatchFileRow(Path.GetFileName(x),x)).ToList();
+        WatchGrid.ItemsSource=rows;
+        WatchStatus.Text=$"Found {rows.Count} file(s) on the watch.";
     }
     private async void ApplyDeletions_Click(object s,RoutedEventArgs e)
     {
