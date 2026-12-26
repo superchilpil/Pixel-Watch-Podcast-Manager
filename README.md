@@ -20,9 +20,11 @@ Automatic checks currently run while the desktop application is open. A future b
 
 ## Required tools
 
-1. **yt-dlp** — playlist discovery and audio downloading.
-   - Download the Windows executable from [yt-dlp releases](https://github.com/yt-dlp/yt-dlp/releases/latest).
-   - Save it somewhere permanent, for example `C:\Users\<you>\Music\Watch Podcasts\yt-dlp.exe`.
+1. **yt-dlp + YouTube PO-token providers** — playlist discovery and audio downloading.
+   - First-run setup installs an isolated Python runtime, yt-dlp, `bgutil-ytdlp-pot-provider`, and `yt-dlp-getpot-wpc` under `%LOCALAPPDATA%\PixelWatchPodcastManager\Tools`.
+   - A local Node.js runtime builds bgutil's token-generation script. It runs on demand; the app does not expose a token server on the network.
+   - The browser provider starts its own Chrome/Chromium session when needed. It does not read, copy, or decrypt the user's normal Chrome cookie database.
+   - Chrome or Chromium must be installed. PO tokens do not guarantee bypassing every 403, account-cookie, or IP-based restriction.
 
 2. **FFmpeg** — audio conversion to MP3.
    - Download a Windows build from [gyan.dev FFmpeg builds](https://www.gyan.dev/ffmpeg/builds/).
