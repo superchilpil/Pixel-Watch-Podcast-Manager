@@ -40,7 +40,8 @@ public sealed class PodcastDatabase
                 LocalFilePath TEXT NULL,
                 PublishedAt TEXT NULL,
                 DiscoveredAt TEXT NOT NULL,
-                LastError TEXT NULL);
+                LastError TEXT NULL,
+                ChannelName TEXT NULL);
 
             CREATE INDEX IF NOT EXISTS IX_Episodes_Status ON Episodes(Status);
 
@@ -53,6 +54,13 @@ public sealed class PodcastDatabase
                 UNIQUE(RemotePath));
             """;
         command.ExecuteNonQuery();
+        try
+        {
+            using var migration = connection.CreateCommand();
+            migration.CommandText = "ALTER TABLE Episodes ADD COLUMN ChannelName TEXT NULL";
+            migration.ExecuteNonQuery();
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 1 && ex.Message.Contains("duplicate column", StringComparison.OrdinalIgnoreCase)) { }
     }
 
     public List<Playlist> GetPlaylists()
@@ -172,11 +180,12 @@ public sealed class PodcastDatabase
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT OR IGNORE INTO Episodes(VideoId, Title, PlaylistId, WebpageUrl, Status, PublishedAt, DiscoveredAt)
-                VALUES($id, $title, $playlist, $url, 'Discovered', $published, $discovered)
+                INSERT OR IGNORE INTO Episodes(VideoId, Title, ChannelName, PlaylistId, WebpageUrl, Status, PublishedAt, DiscoveredAt)
+                VALUES($id, $title, $channel, $playlist, $url, 'Discovered', $published, $discovered)
                 """;
             command.Parameters.AddWithValue("$id", video.VideoId);
             command.Parameters.AddWithValue("$title", video.Title);
+            command.Parameters.AddWithValue("$channel", video.ChannelName ?? (object)DBNull.Value);
             command.Parameters.AddWithValue("$playlist", playlistId);
             command.Parameters.AddWithValue("$url", video.WebpageUrl);
             command.Parameters.AddWithValue("$published", video.PublishedAt?.ToString("O") ?? (object)DBNull.Value);
@@ -193,7 +202,7 @@ public sealed class PodcastDatabase
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT e.Id, e.VideoId, e.Title, e.PlaylistId, COALESCE(p.Title, 'Removed playlist'),
+            SELECT e.Id, e.VideoId, e.Title, e.ChannelName, e.PlaylistId, COALESCE(p.Title, 'Removed playlist'),
                    e.WebpageUrl, e.Status, e.LocalFilePath, e.PublishedAt, e.DiscoveredAt, e.LastError
             FROM Episodes e LEFT JOIN Playlists p ON p.Id = e.PlaylistId
             WHERE ($includeDownloaded = 1 OR e.Status <> 'Downloaded')
@@ -206,11 +215,12 @@ public sealed class PodcastDatabase
         {
             result.Add(new EpisodeRecord(
                 reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
-                reader.GetInt64(3), reader.GetString(4), reader.GetString(5),
-                reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7),
-                reader.IsDBNull(8) ? null : DateTimeOffset.Parse(reader.GetString(8)),
-                DateTimeOffset.Parse(reader.GetString(9)),
-                reader.IsDBNull(10) ? null : reader.GetString(10)));
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.GetInt64(4), reader.GetString(5), reader.GetString(6),
+                reader.GetString(7), reader.IsDBNull(8) ? null : reader.GetString(8),
+                reader.IsDBNull(9) ? null : DateTimeOffset.Parse(reader.GetString(9)),
+                DateTimeOffset.Parse(reader.GetString(10)),
+                reader.IsDBNull(11) ? null : reader.GetString(11)));
         }
         return result;
     }
@@ -230,6 +240,16 @@ public sealed class PodcastDatabase
         command.Parameters.AddWithValue("$path", localFilePath is null ? DBNull.Value : localFilePath);
         command.Parameters.AddWithValue("$error", error is null ? DBNull.Value : error);
         command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    public void DeleteEpisode(long episodeId)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM Episodes WHERE Id = $id";
+        command.Parameters.AddWithValue("$id", episodeId);
         command.ExecuteNonQuery();
     }
 
