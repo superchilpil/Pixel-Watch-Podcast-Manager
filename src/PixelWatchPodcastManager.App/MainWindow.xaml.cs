@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using PixelWatchPodcastManager.Core.Models;
 using PixelWatchPodcastManager.Core.Services;
 
@@ -19,6 +20,7 @@ public partial class MainWindow : Window
     private YtDlpService _ytDlp;
     private readonly ObservableCollection<LibraryRow> _library = new();
     private bool _busy;
+    private readonly DispatcherTimer _playlistTimer = new();
 
     public MainWindow()
     {
@@ -36,6 +38,8 @@ public partial class MainWindow : Window
         SettingsAdbPath.Text = _settings.AdbPath;
         SettingsYtDlpPath.Text = _settings.YtDlpPath;
         SettingsFfmpegPath.Text = _settings.FfmpegPath;
+        SettingsAutoCheck.IsChecked = _settings.AutoCheckEnabled;
+        SettingsCheckIntervalHours.Text = _settings.CheckIntervalHours.ToString();
         SettingsWatchPath.Text = _settings.WatchPath;
         SettingsBitrate.SelectedIndex = _settings.Mp3BitrateKbps switch { 128 => 0, 192 => 1, 256 => 2, _ => 3 };
 
@@ -145,7 +149,9 @@ public partial class MainWindow : Window
         SetStatus("Deleted locally and queued watch removals.");
     }
 
-    private async void CheckPlaylists_Click(object s, RoutedEventArgs e)
+    private async void CheckPlaylists_Click(object s, RoutedEventArgs e) => await CheckEnabledPlaylistsAsync();
+
+    private async Task CheckEnabledPlaylistsAsync()
     {
         if (_busy) return;
         var selected = PlaylistGrid.SelectedItem as Playlist;
@@ -415,17 +421,43 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ConfigurePlaylistTimer()
+    {
+        _playlistTimer.Stop();
+        if (!_settings.AutoCheckEnabled) return;
+        _playlistTimer.Interval = TimeSpan.FromHours(Math.Max(1, _settings.CheckIntervalHours));
+        _playlistTimer.Tick += PlaylistTimer_Tick;
+        _playlistTimer.Start();
+    }
+
+    private async void PlaylistTimer_Tick(object? sender, EventArgs e)
+    {
+        _playlistTimer.Stop();
+        try { await CheckEnabledPlaylistsAsync(); }
+        finally { if (_settings.AutoCheckEnabled) _playlistTimer.Start(); }
+    }
+
     private void SaveSettings_Click(object s, RoutedEventArgs e)
     {
         _settings.LibraryPath = SettingsLibraryPath.Text.Trim();
         _settings.AdbPath = SettingsAdbPath.Text.Trim();
         _settings.YtDlpPath = SettingsYtDlpPath.Text.Trim();
         _settings.FfmpegPath = SettingsFfmpegPath.Text.Trim();
+        _settings.AutoCheckEnabled = SettingsAutoCheck.IsChecked == true;
+        if (!int.TryParse(SettingsCheckIntervalHours.Text.Trim(), out var interval) || interval < 1 || interval > 168)
+        {
+            MessageBox.Show("Check interval must be between 1 and 168 hours.", "Invalid interval");
+            return;
+        }
+        _settings.CheckIntervalHours = interval;
         _settings.WatchPath = SettingsWatchPath.Text.Trim();
         if (SettingsBitrate.SelectedItem is ComboBoxItem item && int.TryParse(item.Content.ToString(), out var bitrate))
             _settings.Mp3BitrateKbps = bitrate;
 
         _settingsService.Save(_settings);
+        _playlistTimer.Stop();
+        _playlistTimer.Interval = TimeSpan.FromHours(_settings.CheckIntervalHours);
+        if (_settings.AutoCheckEnabled) _playlistTimer.Start();
         _adb = new AdbService(_settings.AdbPath);
         _ytDlp = new YtDlpService(_settings.YtDlpPath, _settings.FfmpegPath);
         LibraryPathLabel.Text = _settings.LibraryPath;
