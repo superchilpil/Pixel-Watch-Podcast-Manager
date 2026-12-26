@@ -10,10 +10,36 @@ public static class ToolPaths
     public static string DefaultFfmpegPath => Path.Combine(Root, "ffmpeg", "bin");
 }
 
+public static class LibraryPaths
+{
+    public static string Default => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts");
+
+    private static string LegacyDefault => Path.Combine(Default, "Watch Podcasts");
+
+    public static string Normalize(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return Default;
+
+        var trimmed = path.Trim();
+        try
+        {
+            if (string.Equals(Path.GetFullPath(trimmed), Path.GetFullPath(LegacyDefault),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                return Default;
+        }
+        catch (ArgumentException) { }
+        catch (NotSupportedException) { }
+        catch (PathTooLongException) { }
+
+        return trimmed;
+    }
+}
+
 public sealed class AppSettings
 {
-    public string LibraryPath { get; set; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "Watch Podcasts");
+    public string LibraryPath { get; set; } = LibraryPaths.Default;
     public string AdbPath { get; set; } = ToolPaths.DefaultAdbPath;
     public string WatchPath { get; set; } = "/sdcard/Music/Podcasts/";
     public int Mp3BitrateKbps { get; set; } = 320;
@@ -64,8 +90,7 @@ public sealed class SettingsService
 
     private static AppSettings Normalize(AppSettings settings)
     {
-        settings.LibraryPath = string.IsNullOrWhiteSpace(settings.LibraryPath)
-            ? new AppSettings().LibraryPath : settings.LibraryPath.Trim();
+        settings.LibraryPath = LibraryPaths.Normalize(settings.LibraryPath);
         settings.AdbPath = string.IsNullOrWhiteSpace(settings.AdbPath)
             ? new AppSettings().AdbPath : settings.AdbPath.Trim();
         settings.WatchPath = string.IsNullOrWhiteSpace(settings.WatchPath)
