@@ -287,7 +287,7 @@ public partial class MainWindow : Window
         var failed = 0;
         try
         {
-            _ytDlp = new YtDlpService(SettingsYtDlpPath.Text.Trim(), SettingsFfmpegPath.Text.Trim());
+            _ytDlp = new YtDlpService(SettingsYtDlpPath.Text.Trim(), SettingsFfmpegPath.Text.Trim(), _settings.NodePath, _settings.BgutilServerPath);
             foreach (var episode in episodes)
             {
                 var folder = Path.Combine(_settings.LibraryPath, MakeSafeFolderName(episode.PlaylistTitle));
