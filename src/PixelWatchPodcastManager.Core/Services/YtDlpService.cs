@@ -27,6 +27,14 @@ public sealed class YtDlpService
 
     public bool IsAvailable => File.Exists(_runtimePath);
 
+    public async Task<string?> GetPlaylistTitleAsync(string playlistUrl, CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+        var output = await RunAsync(new[] { "--flat-playlist", "--dump-single-json", "--no-warnings", "--ignore-errors", playlistUrl }, cancellationToken);
+        using var document = JsonDocument.Parse(output);
+        return ReadString(document.RootElement, "title");
+    }
+
     public async Task<IReadOnlyList<DiscoveredVideo>> GetPlaylistVideosAsync(string playlistUrl, CancellationToken cancellationToken = default)
     {
         EnsureAvailable();
