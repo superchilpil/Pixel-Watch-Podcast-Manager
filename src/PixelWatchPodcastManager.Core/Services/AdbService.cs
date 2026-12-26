@@ -125,4 +125,22 @@ public sealed class AdbService
         var device = await GetConnectedSerialAsync(token);
         await RunAsync(new[] { "-s", device, "shell", "rm", "-f", remotePath }, token);
     }
+    public async Task PushFileAsync(string localPath, string remotePath, CancellationToken token = default)
+    {
+        if (!File.Exists(localPath))
+            throw new FileNotFoundException("Local podcast file was not found.", localPath);
+
+        var device = await GetConnectedSerialAsync(token);
+        var remoteDirectory = remotePath[..remotePath.LastIndexOf('/')];
+        await RunAsync(new[] { "-s", device, "shell", "mkdir", "-p", remoteDirectory }, token);
+        await RunAsync(new[] { "-s", device, "push", localPath, remotePath }, token);
+
+        var remoteSizeText = await RunAsync(new[] { "-s", device, "shell", "stat", "-c", "%s", remotePath }, token);
+        if (!long.TryParse(remoteSizeText.Trim(), out var remoteSize))
+            throw new IOException($"Could not verify the transferred file on the watch: {remotePath}");
+
+        var localSize = new FileInfo(localPath).Length;
+        if (remoteSize != localSize)
+            throw new IOException($"Transfer verification failed for {Path.GetFileName(localPath)}. PC: {localSize} bytes; watch: {remoteSize} bytes.");
+    }
 }
