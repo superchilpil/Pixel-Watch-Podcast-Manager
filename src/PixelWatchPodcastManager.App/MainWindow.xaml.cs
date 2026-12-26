@@ -195,7 +195,7 @@ public partial class MainWindow : Window
     {
         if (_trayIcon is not null) return;
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Open Wear OS Podcast Manager", null, (_, _) => RestoreFromTray());
+        menu.Items.Add("Open Pixel Watch Podcast Manager", null, (_, _) => RestoreFromTray());
         menu.Items.Add("Check playlists for updates", null, async (_, _) => await CheckEnabledPlaylistsAsync(allEnabled: true));
         menu.Items.Add("Push missing files to connected watch", null, async (_, _) => await PushLibraryFromTrayAsync());
         menu.Items.Add("Check for application updates", null, async (_, _) => await CheckForUpdatesAsync());
@@ -203,7 +203,7 @@ public partial class MainWindow : Window
         menu.Items.Add("Exit", null, (_, _) => ExitApplication());
         _trayIcon = new Forms.NotifyIcon
         {
-            Text = "Wear OS Podcast Manager",
+            Text = "Pixel Watch Podcast Manager",
             Icon = System.Drawing.SystemIcons.Application,
             ContextMenuStrip = menu,
             Visible = true
@@ -215,7 +215,7 @@ public partial class MainWindow : Window
     {
         if (WindowState != WindowState.Minimized) return;
         Hide();
-        _trayIcon?.ShowBalloonTip(1800, "Wear OS Podcast Manager",
+        _trayIcon?.ShowBalloonTip(1800, "Pixel Watch Podcast Manager",
             "The app is still running in the notification area.", Forms.ToolTipIcon.Info);
     }
 
