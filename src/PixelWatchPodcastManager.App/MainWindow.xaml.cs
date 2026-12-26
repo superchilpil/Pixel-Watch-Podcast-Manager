@@ -76,7 +76,7 @@ public partial class MainWindow : Window
         {
             _adb=new AdbService(SettingsAdbPath.Text.Trim());
             var result=await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
-            var rows=result.Split(new[]{'\\r','\\n'},StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Trim()).Where(x=>x.StartsWith("/")).Select(x=>new WatchFileRow(Path.GetFileName(x),x)).ToList();
+            var rows=result.Split(new[]{(char)13,(char)10},StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Trim()).Where(x=>x.StartsWith("/")).Select(x=>new WatchFileRow(Path.GetFileName(x),x)).ToList();
             WatchGrid.ItemsSource=rows;
             WatchStatus.Text=$"Found {rows.Count} file(s) on the watch.";
             SetStatus("Watch file listing refreshed.");
@@ -100,7 +100,7 @@ public partial class MainWindow : Window
     private async Task RefreshWatchAfterDelete()
     {
         var result=await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
-        var rows=result.Split(new[]{'\\r','\\n'},StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Trim()).Where(x=>x.StartsWith("/")).Select(x=>new WatchFileRow(Path.GetFileName(x),x)).ToList();
+        var rows=result.Split(new[]{(char)13,(char)10},StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Trim()).Where(x=>x.StartsWith("/")).Select(x=>new WatchFileRow(Path.GetFileName(x),x)).ToList();
         WatchGrid.ItemsSource=rows;
         WatchStatus.Text=$"Found {rows.Count} file(s) on the watch.";
     }
