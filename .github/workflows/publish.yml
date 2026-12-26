@@ -47,5 +47,5 @@ jobs:
         with:
           files: |
             PixelWatchPodcastManager-win-x64.zip
-            installer/installer-output/WearOSPodcastManager-Setup.exe
+            installer/installer-output/PixelWatchPodcastManager-Setup.exe
           generate_release_notes: true
