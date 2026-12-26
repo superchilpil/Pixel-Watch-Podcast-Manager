@@ -7,7 +7,7 @@ public partial class App : System.Windows.Application
 {
     private static readonly string LogDirectory =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "WearOsPodcastManager");
+            "PixelWatchPodcastManager");
     private static readonly string LogPath = Path.Combine(LogDirectory, "startup.log");
 
     protected override void OnStartup(System.Windows.StartupEventArgs e)
@@ -31,7 +31,7 @@ public partial class App : System.Windows.Application
         {
             WriteLog("FATAL: Main window startup failed.", ex);
             System.Windows.MessageBox.Show(
-                $"Wear OS Podcast Manager could not start.\n\nA diagnostic log was saved here:\n{LogPath}\n\n{ex.Message}",
+                $"Pixel Watch Podcast Manager could not start.\n\nA diagnostic log was saved here:\n{LogPath}\n\n{ex.Message}",
                 "Startup failed", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             Shutdown(-1);
         }
