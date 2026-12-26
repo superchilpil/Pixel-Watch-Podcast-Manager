@@ -9,7 +9,7 @@ public sealed class AdbService
     public AdbService(string adbPath) => _adbPath = adbPath;
     public bool Available => File.Exists(_adbPath);
 
-    private async Task<string> RunArgumentsAsync(IEnumerable<string> arguments, CancellationToken token)
+    private async Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken token)
     {
         if (!Available)
             throw new FileNotFoundException("ADB executable not found. Set its path in Settings.", _adbPath);
@@ -39,39 +39,49 @@ public sealed class AdbService
         return stdout;
     }
 
+    // Kept for callers that need a simple ADB invocation; command arguments are tokenized safely.
     public Task<string> RunAsync(string arguments, CancellationToken token = default) =>
-        RunArgumentsAsync(ParseArguments(arguments), token);
+        RunAsync(Tokenize(arguments), token);
 
-    private static IEnumerable<string> ParseArguments(string commandLine)
+    private static IReadOnlyList<string> Tokenize(string commandLine)
     {
+        var result = new List<string>();
         var current = new System.Text.StringBuilder();
         var quoted = false;
+
         foreach (var character in commandLine)
         {
             if (character == '"')
+            {
                 quoted = !quoted;
+            }
             else if (char.IsWhiteSpace(character) && !quoted)
             {
                 if (current.Length > 0)
                 {
-                    yield return current.ToString();
+                    result.Add(current.ToString());
                     current.Clear();
                 }
             }
             else
+            {
                 current.Append(character);
+            }
         }
 
         if (quoted)
             throw new ArgumentException("ADB command contains unmatched quotes.", nameof(commandLine));
         if (current.Length > 0)
-            yield return current.ToString();
+            result.Add(current.ToString());
+
+        return result;
     }
 
     public async Task<string> DiscoverAsync(CancellationToken token = default)
     {
-        await RunArgumentsAsync(new[] { "start-server" }, token);
-        var services = await RunArgumentsAsync(new[] { "mdns", "services" }, token);
+        await RunAsync(new[] { "start-server" }, token);
+        var services = await RunAsync(new[] { "mdns", "services" }, token);
+
         var endpoint = services
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Trim())
@@ -80,15 +90,15 @@ public sealed class AdbService
             .FirstOrDefault(value => value is not null && value.Contains(':'));
 
         if (endpoint is not null)
-            await RunArgumentsAsync(new[] { "connect", endpoint }, token);
+            await RunAsync(new[] { "connect", endpoint }, token);
 
-        var devices = await RunArgumentsAsync(new[] { "devices", "-l" }, token);
+        var devices = await RunAsync(new[] { "devices", "-l" }, token);
         return $"mDNS services:\n{services}\nADB devices:\n{devices}";
     }
 
     private async Task<string> GetConnectedSerialAsync(CancellationToken token)
     {
-        var devices = await RunArgumentsAsync(new[] { "devices" }, token);
+        var devices = await RunAsync(new[] { "devices" }, token);
         var serial = devices
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Trim())
@@ -105,13 +115,14 @@ public sealed class AdbService
     public async Task<string> ListWatchFilesAsync(string watchPath, CancellationToken token = default)
     {
         var device = await GetConnectedSerialAsync(token);
-        return await RunArgumentsAsync(
-            new[] { "-s", device, "shell", "find", watchPath.TrimEnd('/'), "-type", "f" }, token);
+        var normalizedPath = watchPath.TrimEnd('/');
+        return await RunAsync(
+            new[] { "-s", device, "shell", "find", normalizedPath, "-type", "f" }, token);
     }
 
     public async Task DeleteRemoteFileAsync(string remotePath, CancellationToken token = default)
     {
         var device = await GetConnectedSerialAsync(token);
-        await RunArgumentsAsync(new[] { "-s", device, "shell", "rm", "-f", remotePath }, token);
+        await RunAsync(new[] { "-s", device, "shell", "rm", "-f", remotePath }, token);
     }
 }
