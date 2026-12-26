@@ -21,8 +21,9 @@ public sealed class ToolBootstrapper
     public bool IsYtDlpInstalled =>
         File.Exists(Path.Combine(_toolsRoot, "python", "python.exe")) &&
         File.Exists(Path.Combine(_toolsRoot, "python", "Lib", "site-packages", "yt_dlp", "__main__.py")) &&
-        Directory.Exists(Path.Combine(_toolsRoot, "python", "Lib", "site-packages", "bgutil_ytdlp_pot_provider")) &&
-        Directory.Exists(Path.Combine(_toolsRoot, "python", "Lib", "site-packages", "yt_dlp_getpot_wpc"));
+        Directory.Exists(Path.Combine(_toolsRoot, "python", "Lib", "site-packages")) &&
+        Directory.EnumerateDirectories(Path.Combine(_toolsRoot, "python", "Lib", "site-packages"), "bgutil_ytdlp_pot_provider-*.dist-info").Any() &&
+        Directory.EnumerateDirectories(Path.Combine(_toolsRoot, "python", "Lib", "site-packages"), "yt_dlp_getpot_wpc-*.dist-info").Any();
     public bool IsFfmpegInstalled => Directory.Exists(Path.Combine(_toolsRoot, "ffmpeg"))
         && Directory.EnumerateFiles(Path.Combine(_toolsRoot, "ffmpeg"), "ffmpeg.exe", SearchOption.AllDirectories).Any();
 
