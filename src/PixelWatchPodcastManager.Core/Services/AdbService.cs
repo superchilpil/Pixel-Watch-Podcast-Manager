@@ -171,17 +171,16 @@ public sealed class AdbService
             throw new ArgumentException("The watch file path must be an absolute path.", nameof(remotePath));
 
         var device = await GetConnectedSerialAsync(token);
+        var quotedPath = ShellQuote(remotePath);
 
-        // Pass the remote path as its own ADB argument. Platform-tools quotes each
-        // shell argument for the device, so spaces in paths remain literal. Avoid
-        // embedding a compound shell script or relying on rm's optional "--" flag.
-        await RunAsync(new[] { "-s", device, "shell", "rm", "-f", remotePath }, token);
+        // Quote the complete remote path inside the device-side shell command.
+        // This is required for legacy folders such as "YouTube playlist".
+        await RunAsync(new[] { "-s", device, "shell", $"rm -f -- {quotedPath}" }, token);
 
-        // Verify independently. A successful rm exit code alone is not enough:
-        // some watch storage layers can report success while retaining the file.
+        // Verify independently using the same fully quoted path.
         try
         {
-            await RunAsync(new[] { "-s", device, "shell", "test", "!", "-e", remotePath }, token);
+            await RunAsync(new[] { "-s", device, "shell", $"test ! -e {quotedPath} && test ! -L {quotedPath}" }, token);
         }
         catch (InvalidOperationException ex)
         {
