@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net9.0-windows</TargetFramework><UseWPF>true</UseWPF><EnableWindowsTargeting>true</EnableWindowsTargeting><RootNamespace>PixelWatchPodcastManager.App</RootNamespace><AssemblyName>PixelWatchPodcastManager</AssemblyName></PropertyGroup>
+  <PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net9.0-windows</TargetFramework><UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms><EnableWindowsTargeting>true</EnableWindowsTargeting><RootNamespace>PixelWatchPodcastManager.App</RootNamespace><AssemblyName>PixelWatchPodcastManager</AssemblyName></PropertyGroup>
   <ItemGroup><ProjectReference Include="..\PixelWatchPodcastManager.Core\PixelWatchPodcastManager.Core.csproj" /></ItemGroup>
 </Project>
