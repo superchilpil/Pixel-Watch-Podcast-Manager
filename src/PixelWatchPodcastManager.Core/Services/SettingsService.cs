@@ -12,6 +12,8 @@ public sealed class AppSettings
     public int Mp3BitrateKbps { get; set; } = 320;
     public string YtDlpPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "yt-dlp.exe");
     public string FfmpegPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "ffmpeg", "bin");
+    public bool AutoCheckEnabled { get; set; } = true;
+    public int CheckIntervalHours { get; set; } = 24;
 }
 
 public sealed class SettingsService
@@ -63,6 +65,8 @@ public sealed class SettingsService
             ? "/sdcard/Music/Podcasts/" : settings.WatchPath.Trim();
         settings.YtDlpPath = string.IsNullOrWhiteSpace(settings.YtDlpPath) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "yt-dlp.exe") : settings.YtDlpPath.Trim();
         settings.FfmpegPath = settings.FfmpegPath?.Trim() ?? string.Empty;
+        if (settings.CheckIntervalHours < 1) settings.CheckIntervalHours = 1;
+        if (settings.CheckIntervalHours > 168) settings.CheckIntervalHours = 168;
         if (settings.Mp3BitrateKbps is not (128 or 192 or 256 or 320))
             settings.Mp3BitrateKbps = 320;
         return settings;
