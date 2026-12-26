@@ -22,7 +22,7 @@ public partial class MainWindow : Window
         PlaylistGrid.ItemsSource=_db.GetPlaylists(); LibraryGrid.ItemsSource=_library;
         LibraryPathLabel.Text=_settings.LibraryPath; SettingsLibraryPath.Text=_settings.LibraryPath;
         SettingsAdbPath.Text=_settings.AdbPath; SettingsWatchPath.Text=_settings.WatchPath;
-        SettingsBitrate.SelectedIndex=_settings.Mp3Bitrate switch {128=>0,192=>1,256=>2,_=>3};
+        SettingsBitrate.SelectedIndex=_settings.Mp3BitrateKbps switch {128=>0,192=>1,256=>2,_=>3};
         RefreshPending(); RefreshDashboard();
     }
     private void SetPage(string title,int tab){PageTitle.Text=title;Pages.SelectedIndex=tab;}
