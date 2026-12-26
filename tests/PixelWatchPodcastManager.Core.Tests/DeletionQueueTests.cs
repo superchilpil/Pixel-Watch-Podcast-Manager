@@ -51,4 +51,14 @@ public sealed class DeletionQueueTests
         Assert.Equal("/watch/new.mp3", item.RemotePath);
         Assert.Equal("new.mp3", item.FileName);
     }
+    [Fact]
+    public void SettingsDefaultTo320KbpsAndWatchDestination()
+    {
+        var settings = new AppSettings();
+
+        Assert.Equal(320, settings.Mp3BitrateKbps);
+        Assert.Equal("/sdcard/Music/Podcasts/", settings.WatchPath);
+        Assert.False(string.IsNullOrWhiteSpace(settings.LibraryPath));
+        Assert.False(string.IsNullOrWhiteSpace(settings.AdbPath));
+    }
 }
