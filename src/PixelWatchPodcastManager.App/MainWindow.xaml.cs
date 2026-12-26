@@ -114,7 +114,7 @@ public partial class MainWindow : Window
     private void SetPage(string title, int tab) { PageTitle.Text = title; Pages.SelectedIndex = tab; }
     private void SetStatus(string text) => StatusText.Text = text;
     private void RefreshDashboard() => DashboardSummary.Text =
-        $"Playlists: {_db.GetPlaylists().Count}\nLocal MP3 files: {_library.Count}\nDiscovered / queued episodes: {_db.GetEpisodes(false).Count}\nPending watch deletions: {_db.GetPendingDeletions().Count}\n\nThe PC library is the source of truth.";
+        $"Playlists: {_db.GetPlaylists().Count}\nLocal MP3 files: {_library.Count}\nDiscovered / queued episodes: {_db.GetEpisodes(false).Count}\nPending watch deletions: {_db.GetPendingDeletions().Count}";
     private void RefreshPlaylists()
     {
         var selectedId = (PlaylistGrid.SelectedItem as Playlist)?.Id;
@@ -146,13 +146,29 @@ public partial class MainWindow : Window
         {
             _adb = new AdbService(_settings.AdbPath);
             var watch = await _adb.GetConnectedWatchInfoAsync();
-            DashboardWatchStatus.Text = watch is null
-                ? "Watch status: Disconnected"
-                : $"Watch status: Connected — {watch.Manufacturer} {watch.Model} ({watch.Device})";
+            if (watch is null)
+            {
+                DashboardWatchStatus.Text = "Watch status: Disconnected";
+                DashboardWatchStatus.Foreground = new System.Windows.Media.SolidColorBrush(
+                    System.Windows.Media.Color.FromRgb(239, 68, 68));
+            }
+            else
+            {
+                var manufacturer = watch.Manufacturer?.Trim();
+                var model = watch.Model?.Replace('_', ' ').Trim();
+                var watchName = string.Join(" ", new[] { manufacturer, model }
+                    .Where(value => !string.IsNullOrWhiteSpace(value))
+                    .Distinct(StringComparer.OrdinalIgnoreCase));
+                DashboardWatchStatus.Text = $"Watch status: Connected — {watchName}";
+                DashboardWatchStatus.Foreground = new System.Windows.Media.SolidColorBrush(
+                    System.Windows.Media.Color.FromRgb(34, 197, 94));
+            }
         }
         catch (Exception ex)
         {
             DashboardWatchStatus.Text = $"Watch status: Unavailable — {ex.Message}";
+            DashboardWatchStatus.Foreground = new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromRgb(239, 68, 68));
         }
     }
     private void RefreshPending() => PendingGrid.ItemsSource = _db.GetPendingDeletions();
