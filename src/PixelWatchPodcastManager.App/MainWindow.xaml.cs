@@ -356,7 +356,7 @@ public partial class MainWindow : Window
         {
             _adb = new AdbService(SettingsAdbPath.Text.Trim());
             var watchListing = await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
-            var watchPaths = watchListing.Split(new[] { '\\r', '\\n' }, StringSplitOptions.RemoveEmptyEntries)
+            var watchPaths = watchListing.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(path => path.Trim()).Where(path => path.StartsWith('/'))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -376,7 +376,7 @@ public partial class MainWindow : Window
                     if (string.IsNullOrWhiteSpace(local) || !File.Exists(local))
                         throw new FileNotFoundException("The downloaded MP3 could not be found on the PC.");
 
-                    var relative = Path.GetRelativePath(_settings.LibraryPath, local).Replace('\\\\', '/');
+                    var relative = Path.GetRelativePath(_settings.LibraryPath, local).Replace('\\', '/');
                     var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
                     if (watchPaths.Contains(remote))
                     {
@@ -420,7 +420,7 @@ public partial class MainWindow : Window
                 if (!string.IsNullOrWhiteSpace(episode.LocalFilePath))
                 {
                     var local = episode.LocalFilePath;
-                    var relative = Path.GetRelativePath(_settings.LibraryPath, local).Replace('\\\\', '/');
+                    var relative = Path.GetRelativePath(_settings.LibraryPath, local).Replace('\\', '/');
                     if (!relative.StartsWith("..", StringComparison.Ordinal))
                     {
                         var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
