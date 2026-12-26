@@ -167,8 +167,22 @@ public sealed class AdbService
 
     public async Task DeleteRemoteFileAsync(string remotePath, CancellationToken token = default)
     {
+        if (string.IsNullOrWhiteSpace(remotePath) || !remotePath.StartsWith("/", StringComparison.Ordinal))
+            throw new ArgumentException("The watch file path must be an absolute path.", nameof(remotePath));
+
         var device = await GetConnectedSerialAsync(token);
         await RunAsync(new[] { "-s", device, "shell", "rm", "-f", "--", ShellQuote(remotePath) }, token);
+
+        // rm -f returns success even when the target did not exist. Verify the
+        // actual filesystem state so the UI never reports a false successful deletion.
+        var verification = await RunAsync(new[]
+        {
+            "-s", device, "shell",
+            $"if [ -e {ShellQuote(remotePath)} ]; then echo EXISTS; else echo MISSING; fi"
+        }, token);
+
+        if (!verification.Contains("MISSING", StringComparison.Ordinal))
+            throw new IOException($"ADB returned success, but the file still exists on the watch: {remotePath}");
     }
     public async Task PushFileAsync(string localPath, string remotePath, CancellationToken token = default)
     {
