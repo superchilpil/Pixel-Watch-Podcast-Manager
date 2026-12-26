@@ -701,7 +701,7 @@ public partial class MainWindow : Window
             Foreground = System.Windows.Media.Brushes.White
         });
 
-        TextBox? textBox = null;
+        System.Windows.Controls.TextBox? textBox = null;
         System.Windows.Controls.PasswordBox? passwordBox = null;
         if (secret)
         {
@@ -715,7 +715,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            textBox = new TextBox
+            textBox = new System.Windows.Controls.TextBox
             {
                 Text = initialValue,
                 Padding = new Thickness(8),
@@ -724,9 +724,9 @@ public partial class MainWindow : Window
             panel.Children.Add(textBox);
         }
 
-        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        var cancel = new Button { Content = "Cancel", MinWidth = 85, IsCancel = true };
-        var ok = new Button { Content = "Continue", MinWidth = 85, IsDefault = true };
+        var buttons = new WrapPanel { HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
+        var cancel = new System.Windows.Controls.Button { Content = "Cancel", MinWidth = 85, IsCancel = true };
+        var ok = new System.Windows.Controls.Button { Content = "Continue", MinWidth = 85, IsDefault = true };
         ok.Click += (_, _) => dialog.DialogResult = true;
         buttons.Children.Add(cancel);
         buttons.Children.Add(ok);
