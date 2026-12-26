@@ -47,6 +47,56 @@ public partial class MainWindow : Window
         RefreshDashboard();
     }
 
+
+    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        var bootstrapper = new ToolBootstrapper();
+        var missing = new List<string>();
+        if (!File.Exists(_settings.AdbPath) && !bootstrapper.IsAdbInstalled) missing.Add("Android Platform Tools (ADB)");
+        if (!File.Exists(_settings.YtDlpPath) && !bootstrapper.IsYtDlpInstalled) missing.Add("yt-dlp");
+        var ffmpegConfigured = File.Exists(_settings.FfmpegPath)
+            || (Directory.Exists(_settings.FfmpegPath) && File.Exists(Path.Combine(_settings.FfmpegPath, "ffmpeg.exe")));
+        if (!ffmpegConfigured && !bootstrapper.IsFfmpegInstalled) missing.Add("FFmpeg");
+
+        if (missing.Count == 0) return;
+
+        var message = "The following required tools are missing:\n\n"
+            + string.Join("\n", missing.Select(name => "• " + name))
+            + "\n\nDownload and install them automatically now?\n\n"
+            + "Files will be stored in your per-user application Tools folder. An internet connection is required.";
+        if (MessageBox.Show(message, "Set up required tools", MessageBoxButton.YesNo, MessageBoxImage.Question)
+            != MessageBoxResult.Yes)
+        {
+            SetStatus("Tool setup skipped. Configure the executable paths in Settings when ready.");
+            return;
+        }
+
+        try
+        {
+            SetStatus("Preparing required tools...");
+            var progress = new Progress<string>(line => SetStatus(line));
+            var installed = await bootstrapper.InstallMissingAsync(progress);
+            _settings.AdbPath = installed.AdbPath;
+            _settings.YtDlpPath = installed.YtDlpPath;
+            _settings.FfmpegPath = installed.FfmpegPath;
+            _settingsService.Save(_settings);
+            SettingsAdbPath.Text = _settings.AdbPath;
+            SettingsYtDlpPath.Text = _settings.YtDlpPath;
+            SettingsFfmpegPath.Text = _settings.FfmpegPath;
+            _adb = new AdbService(_settings.AdbPath);
+            _ytDlp = new YtDlpService(_settings.YtDlpPath, _settings.FfmpegPath);
+            SetStatus("ADB, yt-dlp and FFmpeg are installed and ready.");
+            MessageBox.Show("All required tools were installed successfully.", "Setup complete",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Tool installation failed.");
+            MessageBox.Show("The tools could not be installed. Check your internet connection and try again.\n\n" + ex.Message,
+                "Tool setup failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private void SetPage(string title, int tab) { PageTitle.Text = title; Pages.SelectedIndex = tab; }
     private void SetStatus(string text) => StatusText.Text = text;
     private void RefreshDashboard() => DashboardSummary.Text =
