@@ -11,6 +11,12 @@ public sealed class AdbService
     public AdbService(string adbPath) => _adbPath = adbPath;
     public bool Available => File.Exists(_adbPath);
 
+    // ADB's shell parses remote paths as shell syntax. Quote each path so
+    // parentheses, ampersands, apostrophes, spaces and other special characters
+    // are treated as literal filename characters.
+    private static string ShellQuote(string value) =>
+        "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+
     private async Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken token)
     {
         if (!Available)
@@ -154,15 +160,15 @@ public sealed class AdbService
         // A first sync may target a folder that does not exist on the watch yet.
         // Create it before running find; Android find returns a non-zero exit code
         // for a missing root, which previously prevented both sync workflows.
-        await RunAsync(new[] { "-s", device, "shell", "mkdir", "-p", normalizedPath }, token);
+        await RunAsync(new[] { "-s", device, "shell", "mkdir", "-p", ShellQuote(normalizedPath) }, token);
         return await RunAsync(
-            new[] { "-s", device, "shell", "find", normalizedPath, "-type", "f" }, token);
+            new[] { "-s", device, "shell", "find", ShellQuote(normalizedPath), "-type", "f" }, token);
     }
 
     public async Task DeleteRemoteFileAsync(string remotePath, CancellationToken token = default)
     {
         var device = await GetConnectedSerialAsync(token);
-        await RunAsync(new[] { "-s", device, "shell", "rm", "-f", remotePath }, token);
+        await RunAsync(new[] { "-s", device, "shell", "rm", "-f", "--", ShellQuote(remotePath) }, token);
     }
     public async Task PushFileAsync(string localPath, string remotePath, CancellationToken token = default)
     {
@@ -171,10 +177,10 @@ public sealed class AdbService
 
         var device = await GetConnectedSerialAsync(token);
         var remoteDirectory = remotePath[..remotePath.LastIndexOf('/')];
-        await RunAsync(new[] { "-s", device, "shell", "mkdir", "-p", remoteDirectory }, token);
+        await RunAsync(new[] { "-s", device, "shell", "mkdir", "-p", ShellQuote(remoteDirectory) }, token);
         await RunAsync(new[] { "-s", device, "push", localPath, remotePath }, token);
 
-        var remoteSizeText = await RunAsync(new[] { "-s", device, "shell", "stat", "-c", "%s", remotePath }, token);
+        var remoteSizeText = await RunAsync(new[] { "-s", device, "shell", "stat", "-c", "%s", ShellQuote(remotePath) }, token);
         if (!long.TryParse(remoteSizeText.Trim(), out var remoteSize))
             throw new IOException($"Could not verify the transferred file on the watch: {remotePath}");
 
