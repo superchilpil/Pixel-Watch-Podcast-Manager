@@ -7,6 +7,8 @@ using System.Net.Http;
 using System.Diagnostics;
 using System.Text.Json;
 using Forms = System.Windows.Forms;
+using Application = System.Windows.Application;
+using MessageBox = System.Windows.MessageBox;
 using PixelWatchPodcastManager.Core.Models;
 using PixelWatchPodcastManager.Core.Services;
 
