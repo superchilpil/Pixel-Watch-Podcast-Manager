@@ -1,4 +1,4 @@
-#define AppName "Wear OS Podcast Manager"
+#define AppName "Pixel Watch Podcast Manager"
 #define AppVersion "1.0.0"
 #define AppPublisher "superchilpil"
 #define AppExeName "PixelWatchPodcastManager.exe"
@@ -8,11 +8,11 @@ AppId={{D8A3B1F4-91C5-4D32-9D1E-7F2C1B6A4E90}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={autopf}\Wear OS Podcast Manager
+DefaultDirName={autopf}\Pixel Watch Podcast Manager
 DefaultGroupName={#AppName}
 UninstallDisplayIcon={app}\{#AppExeName}
 OutputDir=installer-output
-OutputBaseFilename=WearOSPodcastManager-Setup
+OutputBaseFilename=PixelWatchPodcastManager-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
