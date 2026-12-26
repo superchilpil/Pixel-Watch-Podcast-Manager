@@ -4,127 +4,431 @@ using System.Windows;
 using System.Windows.Controls;
 using PixelWatchPodcastManager.Core.Models;
 using PixelWatchPodcastManager.Core.Services;
+
 namespace PixelWatchPodcastManager.App;
-public sealed record LibraryRow(string FileName,string FullPath,double SizeMb,DateTime LastModified);
-public sealed record WatchFileRow(string FileName,string RemotePath);
+
+public sealed record LibraryRow(string FileName, string FullPath, double SizeMb, DateTime LastModified);
+public sealed record WatchFileRow(string FileName, string RemotePath);
+
 public partial class MainWindow : Window
 {
-    private readonly PodcastDatabase _db=new();
-    private readonly SettingsService _settingsService=new();
+    private readonly PodcastDatabase _db = new();
+    private readonly SettingsService _settingsService = new();
     private AppSettings _settings;
     private AdbService _adb;
-    private readonly ObservableCollection<LibraryRow> _library=new();
+    private YtDlpService _ytDlp;
+    private readonly ObservableCollection<LibraryRow> _library = new();
+    private bool _busy;
+
     public MainWindow()
     {
         InitializeComponent();
-        _settings=_settingsService.Load();
-        _adb=new AdbService(_settings.AdbPath);
-        PlaylistGrid.ItemsSource=_db.GetPlaylists(); LibraryGrid.ItemsSource=_library;
-        LibraryPathLabel.Text=_settings.LibraryPath; SettingsLibraryPath.Text=_settings.LibraryPath;
-        SettingsAdbPath.Text=_settings.AdbPath; SettingsWatchPath.Text=_settings.WatchPath;
-        SettingsBitrate.SelectedIndex=_settings.Mp3BitrateKbps switch {128=>0,192=>1,256=>2,_=>3};
-        RefreshPending(); RefreshDashboard();
+        _settings = _settingsService.Load();
+        _adb = new AdbService(_settings.AdbPath);
+        _ytDlp = new YtDlpService(_settings.YtDlpPath, _settings.FfmpegPath);
+
+        PlaylistGrid.ItemsSource = _db.GetPlaylists();
+        EpisodeGrid.ItemsSource = _db.GetEpisodes();
+        LibraryGrid.ItemsSource = _library;
+
+        LibraryPathLabel.Text = _settings.LibraryPath;
+        SettingsLibraryPath.Text = _settings.LibraryPath;
+        SettingsAdbPath.Text = _settings.AdbPath;
+        SettingsYtDlpPath.Text = _settings.YtDlpPath;
+        SettingsFfmpegPath.Text = _settings.FfmpegPath;
+        SettingsWatchPath.Text = _settings.WatchPath;
+        SettingsBitrate.SelectedIndex = _settings.Mp3BitrateKbps switch { 128 => 0, 192 => 1, 256 => 2, _ => 3 };
+
+        RefreshPending();
+        RefreshDashboard();
     }
-    private void SetPage(string title,int tab){PageTitle.Text=title;Pages.SelectedIndex=tab;}
-    private void SetStatus(string text)=>StatusText.Text=text;
-    private void RefreshDashboard()=>DashboardSummary.Text=$"Playlists: {_db.GetPlaylists().Count}\nLocal MP3 files: {_library.Count}\nPending watch deletions: {_db.GetPendingDeletions().Count}\n\nThe PC library is the source of truth. Deleting an episode here queues its watch copy for deletion during the next sync.";
-    private void RefreshPlaylists()=>PlaylistGrid.ItemsSource=_db.GetPlaylists();
-    private void RefreshPending()=>PendingGrid.ItemsSource=_db.GetPendingDeletions();
-    private void Dashboard_Click(object s,RoutedEventArgs e)=>SetPage("Dashboard",0);
-    private void Playlists_Click(object s,RoutedEventArgs e)=>SetPage("Playlists",1);
-    private void Library_Click(object s,RoutedEventArgs e)=>SetPage("Library",2);
-    private void Sync_Click(object s,RoutedEventArgs e)=>SetPage("Watch & Sync",3);
-    private void Settings_Click(object s,RoutedEventArgs e)=>SetPage("Settings",4);
-    private void AddPlaylist_Click(object s,RoutedEventArgs e)
+
+    private void SetPage(string title, int tab) { PageTitle.Text = title; Pages.SelectedIndex = tab; }
+    private void SetStatus(string text) => StatusText.Text = text;
+    private void RefreshDashboard() => DashboardSummary.Text =
+        $"Playlists: {_db.GetPlaylists().Count}\nLocal MP3 files: {_library.Count}\nDiscovered / queued episodes: {_db.GetEpisodes(false).Count}\nPending watch deletions: {_db.GetPendingDeletions().Count}\n\nThe PC library is the source of truth.";
+    private void RefreshPlaylists() => PlaylistGrid.ItemsSource = _db.GetPlaylists();
+    private void RefreshEpisodes() => EpisodeGrid.ItemsSource = _db.GetEpisodes();
+    private void RefreshPending() => PendingGrid.ItemsSource = _db.GetPendingDeletions();
+
+    private void Dashboard_Click(object s, RoutedEventArgs e) => SetPage("Dashboard", 0);
+    private void Playlists_Click(object s, RoutedEventArgs e) => SetPage("Playlists", 1);
+    private void Library_Click(object s, RoutedEventArgs e) => SetPage("Library", 2);
+    private void Sync_Click(object s, RoutedEventArgs e) => SetPage("Watch & Sync", 3);
+    private void Settings_Click(object s, RoutedEventArgs e) => SetPage("Settings", 4);
+
+    private void AddPlaylist_Click(object s, RoutedEventArgs e)
     {
-        var url=PlaylistUrl.Text.Trim(); var title=PlaylistTitle.Text.Trim();
-        if(!Uri.TryCreate(url,UriKind.Absolute,out var uri)||!(uri.Host.Contains("youtube.com")||uri.Host.Contains("youtu.be"))){MessageBox.Show("Enter a valid YouTube playlist URL.");return;}
-        if(string.IsNullOrWhiteSpace(title)) title="YouTube playlist";
-        try{_db.AddPlaylist(url,title);RefreshPlaylists();PlaylistUrl.Clear();PlaylistTitle.Clear();SetStatus("Playlist added.");RefreshDashboard();}catch(Exception ex){MessageBox.Show(ex.Message,"Could not add playlist");}
+        var url = PlaylistUrl.Text.Trim();
+        var title = PlaylistTitle.Text.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || !(uri.Host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.EndsWith("youtu.be", StringComparison.OrdinalIgnoreCase)))
+        {
+            MessageBox.Show("Enter a valid YouTube or YouTube Music playlist URL.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(title))
+            title = "YouTube playlist";
+
+        try
+        {
+            _db.AddPlaylist(url, title);
+            RefreshPlaylists();
+            PlaylistUrl.Clear();
+            PlaylistTitle.Clear();
+            SetStatus("Playlist added.");
+            RefreshDashboard();
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Could not add playlist"); }
     }
-    private void RemovePlaylist_Click(object s,RoutedEventArgs e){if(PlaylistGrid.SelectedItem is not Playlist p)return;if(MessageBox.Show($"Remove playlist '{p.Title}'? Downloaded files will not be deleted.","Confirm",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;_db.RemovePlaylist(p.Id);RefreshPlaylists();RefreshDashboard();}
-    private void TogglePlaylist_Click(object s,RoutedEventArgs e){if(PlaylistGrid.SelectedItem is not Playlist p)return;_db.SetPlaylistEnabled(p.Id,!p.Enabled);RefreshPlaylists();}
-    private void ScanLibrary_Click(object s,RoutedEventArgs e)
+
+    private void RemovePlaylist_Click(object s, RoutedEventArgs e)
     {
-        try{Directory.CreateDirectory(_settings.LibraryPath);_library.Clear();foreach(var f in Directory.EnumerateFiles(_settings.LibraryPath,"*.mp3",SearchOption.AllDirectories)){var i=new FileInfo(f);_library.Add(new(i.Name,f,Math.Round(i.Length/1024d/1024d,2),i.LastWriteTime));}LibraryGrid.Items.Refresh();LibraryPathLabel.Text=_settings.LibraryPath;SetStatus($"Found {_library.Count} MP3 files.");RefreshDashboard();}
-        catch(Exception ex){MessageBox.Show(ex.Message,"Library scan failed");}
+        if (PlaylistGrid.SelectedItem is not Playlist playlist) return;
+        if (MessageBox.Show($"Remove playlist '{playlist.Title}'? Already downloaded files will remain in your library.",
+            "Confirm", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        _db.RemovePlaylist(playlist.Id);
+        RefreshPlaylists();
+        RefreshEpisodes();
+        RefreshDashboard();
     }
-    private void DeleteEpisode_Click(object s,RoutedEventArgs e)
+
+    private void TogglePlaylist_Click(object s, RoutedEventArgs e)
     {
-        var selected=LibraryGrid.SelectedItems.Cast<LibraryRow>().ToList();if(selected.Count==0)return;
-        if(MessageBox.Show($"Permanently delete {selected.Count} selected episode(s) from the PC and queue their watch copies for deletion during the next sync?","Confirm deletion",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
-        foreach(var item in selected)
+        if (PlaylistGrid.SelectedItem is not Playlist playlist) return;
+        _db.SetPlaylistEnabled(playlist.Id, !playlist.Enabled);
+        RefreshPlaylists();
+    }
+
+    private void ScanLibrary_Click(object s, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(_settings.LibraryPath);
+            _library.Clear();
+            foreach (var file in Directory.EnumerateFiles(_settings.LibraryPath, "*.mp3", SearchOption.AllDirectories))
+            {
+                var info = new FileInfo(file);
+                _library.Add(new(info.Name, file, Math.Round(info.Length / 1024d / 1024d, 2), info.LastWriteTime));
+            }
+            LibraryGrid.Items.Refresh();
+            LibraryPathLabel.Text = _settings.LibraryPath;
+            SetStatus($"Found {_library.Count} MP3 files.");
+            RefreshDashboard();
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Library scan failed"); }
+    }
+
+    private void DeleteEpisode_Click(object s, RoutedEventArgs e)
+    {
+        var selected = LibraryGrid.SelectedItems.Cast<LibraryRow>().ToList();
+        if (selected.Count == 0) return;
+        if (MessageBox.Show($"Permanently delete {selected.Count} selected episode(s) from the PC and queue their watch copies for deletion?",
+            "Confirm deletion", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
+        foreach (var item in selected)
         {
             try
             {
-                var remote=_settings.WatchPath.TrimEnd('/')+"/"+item.FileName;
+                var relative = Path.GetRelativePath(_settings.LibraryPath, item.FullPath).Replace('\\', '/');
+                var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
                 File.Delete(item.FullPath);
-                _db.QueueDeletion(item.FullPath,remote,item.FileName);
+                _db.QueueDeletion(item.FullPath, remote, item.FileName);
                 _library.Remove(item);
             }
-            catch(Exception ex){MessageBox.Show($"Could not delete {item.FileName}: {ex.Message}");}
+            catch (Exception ex) { MessageBox.Show($"Could not delete {item.FileName}: {ex.Message}"); }
         }
-        RefreshPending();RefreshDashboard();SetStatus("Deleted locally and queued watch removals.");
+        RefreshPending();
+        RefreshDashboard();
+        SetStatus("Deleted locally and queued watch removals.");
     }
-    private async void DiscoverWatch_Click(object s,RoutedEventArgs e)
+
+    private async void CheckPlaylists_Click(object s, RoutedEventArgs e)
     {
-        try{_adb=new AdbService(SettingsAdbPath.Text.Trim());var result=await _adb.DiscoverAsync();WatchStatus.Text=result;SetStatus("ADB discovery complete.");}catch(Exception ex){WatchStatus.Text=ex.Message;SetStatus("ADB discovery failed.");}
+        if (_busy) return;
+        var selected = PlaylistGrid.SelectedItem as Playlist;
+        var playlists = selected is not null
+            ? new[] { selected }
+            : _db.GetPlaylists().Where(p => p.Enabled).ToArray();
+
+        if (playlists.Length == 0)
+        {
+            EpisodeStatus.Text = "Select a playlist or add and enable at least one playlist.";
+            return;
+        }
+
+        SetBusy(true);
+        var addedTotal = 0;
+        try
+        {
+            _ytDlp = new YtDlpService(SettingsYtDlpPath.Text.Trim(), SettingsFfmpegPath.Text.Trim());
+            foreach (var playlist in playlists)
+            {
+                EpisodeStatus.Text = $"Checking: {playlist.Title}";
+                SetStatus($"Checking playlist {playlist.Title}...");
+                var videos = await _ytDlp.GetPlaylistVideosAsync(playlist.Url);
+                var added = _db.AddDiscoveredEpisodes(playlist.Id, videos);
+                _db.UpdatePlaylistChecked(playlist.Id);
+                addedTotal += added;
+            }
+
+            RefreshPlaylists();
+            RefreshEpisodes();
+            EpisodeStatus.Text = addedTotal == 0
+                ? "Check complete. No new videos found."
+                : $"Check complete. Found {addedTotal} new video(s).";
+            SetStatus(EpisodeStatus.Text);
+            RefreshDashboard();
+        }
+        catch (Exception ex)
+        {
+            EpisodeStatus.Text = ex.Message;
+            SetStatus("Playlist check failed.");
+            MessageBox.Show(ex.Message, "Could not check playlists");
+        }
+        finally { SetBusy(false); }
     }
-    private async void RefreshWatch_Click(object s,RoutedEventArgs e)
+
+    private async void DownloadNew_Click(object s, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        await DownloadEpisodesAsync(_db.GetEpisodes(false));
+    }
+
+    private async void DownloadSelected_Click(object s, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        var selected = EpisodeGrid.SelectedItems.Cast<EpisodeRecord>()
+            .Where(e => !string.Equals(e.Status, "Downloaded", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (selected.Count == 0)
+        {
+            EpisodeStatus.Text = "Select one or more episodes that have not been downloaded.";
+            return;
+        }
+        await DownloadEpisodesAsync(selected);
+    }
+
+    private async Task DownloadEpisodesAsync(IReadOnlyList<EpisodeRecord> episodes)
+    {
+        if (episodes.Count == 0)
+        {
+            EpisodeStatus.Text = "There are no new episodes to download. Check your playlists first.";
+            return;
+        }
+
+        SetBusy(true);
+        var succeeded = 0;
+        var failed = 0;
+        try
+        {
+            _ytDlp = new YtDlpService(SettingsYtDlpPath.Text.Trim(), SettingsFfmpegPath.Text.Trim());
+            foreach (var episode in episodes)
+            {
+                var folder = Path.Combine(_settings.LibraryPath, MakeSafeFolderName(episode.PlaylistTitle));
+                try
+                {
+                    _db.SetEpisodeStatus(episode.Id, "Downloading", error: null);
+                    RefreshEpisodes();
+                    EpisodeStatus.Text = $"Downloading {episode.Title}";
+                    SetStatus(EpisodeStatus.Text);
+
+                    var progress = new Progress<string>(line =>
+                    {
+                        if (!string.IsNullOrWhiteSpace(line))
+                            EpisodeStatus.Text = $"{episode.Title}: {line}";
+                    });
+
+                    await _ytDlp.DownloadAudioAsync(
+                        episode.WebpageUrl, folder, _settings.Mp3BitrateKbps, progress);
+
+                    var downloaded = Directory.EnumerateFiles(folder, "*.mp3", SearchOption.TopDirectoryOnly)
+                        .FirstOrDefault(path => Path.GetFileNameWithoutExtension(path)
+                            .EndsWith($"[{episode.VideoId}]", StringComparison.OrdinalIgnoreCase));
+
+                    if (downloaded is null)
+                        throw new FileNotFoundException("yt-dlp completed but the expected MP3 file was not found.");
+
+                    _db.SetEpisodeStatus(episode.Id, "Downloaded", downloaded);
+                    succeeded++;
+                }
+                catch (Exception ex)
+                {
+                    _db.SetEpisodeStatus(episode.Id, "Failed", error: ex.Message);
+                    failed++;
+                }
+                RefreshEpisodes();
+            }
+
+            ScanLibrary_Click(this, new RoutedEventArgs());
+            EpisodeStatus.Text = $"Downloads finished. Successful: {succeeded}; failed: {failed}.";
+            SetStatus(EpisodeStatus.Text);
+            RefreshDashboard();
+        }
+        finally { SetBusy(false); }
+    }
+
+    private static string MakeSafeFolderName(string value)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var safe = new string(value.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray()).Trim();
+        return string.IsNullOrWhiteSpace(safe) ? "YouTube Playlist" : safe;
+    }
+
+    private void SetBusy(bool busy)
+    {
+        _busy = busy;
+        CheckPlaylistsButton.IsEnabled = !busy;
+        DownloadNewButton.IsEnabled = !busy;
+        DownloadSelectedButton.IsEnabled = !busy;
+    }
+
+    private async void DiscoverWatch_Click(object s, RoutedEventArgs e)
     {
         try
         {
-            _adb=new AdbService(SettingsAdbPath.Text.Trim());
-            var result=await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
-            var rows=result.Split(new[]{(char)13,(char)10},StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Trim()).Where(x=>x.StartsWith("/")).Select(x=>new WatchFileRow(Path.GetFileName(x),x)).ToList();
-            WatchGrid.ItemsSource=rows;
-            WatchStatus.Text=$"Found {rows.Count} file(s) on the watch.";
+            _adb = new AdbService(SettingsAdbPath.Text.Trim());
+            var result = await _adb.DiscoverAsync();
+            WatchStatus.Text = result;
+            SetStatus("ADB discovery complete.");
+        }
+        catch (Exception ex) { WatchStatus.Text = ex.Message; SetStatus("ADB discovery failed."); }
+    }
+
+    private async void RefreshWatch_Click(object s, RoutedEventArgs e)
+    {
+        try
+        {
+            _adb = new AdbService(SettingsAdbPath.Text.Trim());
+            await RefreshWatchAfterDelete();
             SetStatus("Watch file listing refreshed.");
         }
-        catch(Exception ex){WatchStatus.Text=ex.Message;SetStatus("Watch scan failed.");}
+        catch (Exception ex) { WatchStatus.Text = ex.Message; SetStatus("Watch scan failed."); }
     }
-    private async void DeleteWatchFiles_Click(object s,RoutedEventArgs e)
+
+    private async void PushLibrary_Click(object s, RoutedEventArgs e)
     {
-        var selected=WatchGrid.SelectedItems.Cast<WatchFileRow>().ToList();
-        if(selected.Count==0)return;
-        if(MessageBox.Show($"Permanently remove {selected.Count} selected file(s) from the Pixel Watch?","Confirm watch deletion",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        if (_busy) return;
+        if (!Directory.Exists(_settings.LibraryPath))
+        {
+            MessageBox.Show("The configured podcast library folder does not exist.", "Library not found");
+            return;
+        }
+
+        if (MessageBox.Show("Push every MP3 missing from the Pixel Watch? Existing files will be left untouched. Each transfer will be verified by file size.",
+            "Confirm watch sync", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+        SetBusy(true);
+        var transferred = 0;
+        var failed = 0;
         try
         {
-            _adb=new AdbService(SettingsAdbPath.Text.Trim());
-            foreach(var item in selected) await _adb.DeleteRemoteFileAsync(item.RemotePath);
+            _adb = new AdbService(SettingsAdbPath.Text.Trim());
+            var watchListing = await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
+            var watchPaths = watchListing.Split(new[] { '\\r', '\\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(path => path.Trim()).Where(path => path.StartsWith('/'))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var localFiles = Directory.EnumerateFiles(_settings.LibraryPath, "*.mp3", SearchOption.AllDirectories).ToList();
+            for (var index = 0; index < localFiles.Count; index++)
+            {
+                var local = localFiles[index];
+                var relative = Path.GetRelativePath(_settings.LibraryPath, local).Replace('\\', '/');
+                var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
+                if (watchPaths.Contains(remote)) continue;
+
+                try
+                {
+                    WatchStatus.Text = $"Transferring {index + 1} of {localFiles.Count}: {Path.GetFileName(local)}";
+                    await _adb.PushFileAsync(local, remote);
+                    transferred++;
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    WatchStatus.Text = $"Failed: {Path.GetFileName(local)} — {ex.Message}";
+                }
+            }
+
+            await RefreshWatchAfterDelete();
+            SetStatus($"Watch sync complete. Transferred: {transferred}; failed: {failed}.");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Watch sync failed");
+            SetStatus("Watch sync failed.");
+        }
+        finally { SetBusy(false); }
+    }
+
+    private async Task RefreshWatchAfterDelete()
+    {
+        var result = await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
+        var rows = result.Split(new[] { '\\r', '\\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim()).Where(x => x.StartsWith('/'))
+            .Select(x => new WatchFileRow(Path.GetFileName(x), x)).ToList();
+        WatchGrid.ItemsSource = rows;
+        WatchStatus.Text = $"Found {rows.Count} file(s) on the watch.";
+    }
+
+    private async void DeleteWatchFiles_Click(object s, RoutedEventArgs e)
+    {
+        var selected = WatchGrid.SelectedItems.Cast<WatchFileRow>().ToList();
+        if (selected.Count == 0) return;
+        if (MessageBox.Show($"Permanently remove {selected.Count} selected file(s) from the Pixel Watch?",
+            "Confirm watch deletion", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        try
+        {
+            _adb = new AdbService(SettingsAdbPath.Text.Trim());
+            foreach (var item in selected) await _adb.DeleteRemoteFileAsync(item.RemotePath);
             await RefreshWatchAfterDelete();
             SetStatus("Selected watch files deleted.");
         }
-        catch(Exception ex){MessageBox.Show(ex.Message,"Watch deletion failed");}
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Watch deletion failed"); }
     }
-    private async Task RefreshWatchAfterDelete()
+
+    private async void ApplyDeletions_Click(object s, RoutedEventArgs e)
     {
-        var result=await _adb.ListWatchFilesAsync(SettingsWatchPath.Text.Trim());
-        var rows=result.Split(new[]{(char)13,(char)10},StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Trim()).Where(x=>x.StartsWith("/")).Select(x=>new WatchFileRow(Path.GetFileName(x),x)).ToList();
-        WatchGrid.ItemsSource=rows;
-        WatchStatus.Text=$"Found {rows.Count} file(s) on the watch.";
-    }
-    private async void ApplyDeletions_Click(object s,RoutedEventArgs e)
-    {
-        var pending=_db.GetPendingDeletions();if(pending.Count==0){SetStatus("No pending watch deletions.");return;}
-        if(MessageBox.Show($"Remove {pending.Count} queued file(s) from the Pixel Watch? This cannot be undone on the watch.","Confirm watch deletion",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        var pending = _db.GetPendingDeletions();
+        if (pending.Count == 0) { SetStatus("No pending watch deletions."); return; }
+        if (MessageBox.Show($"Remove {pending.Count} queued file(s) from the Pixel Watch? This cannot be undone on the watch.",
+            "Confirm watch deletion", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
         try
         {
-            _adb=new AdbService(SettingsAdbPath.Text.Trim());
-            foreach(var item in pending)
+            _adb = new AdbService(SettingsAdbPath.Text.Trim());
+            foreach (var item in pending)
             {
-                // rm -f is intentionally idempotent: an already-missing watch copy is considered resolved.
                 await _adb.DeleteRemoteFileAsync(item.RemotePath);
                 _db.ResolveDeletion(item.Id);
             }
-            RefreshPending();RefreshDashboard();SetStatus("Pending watch deletions processed.");
+            RefreshPending();
+            RefreshDashboard();
+            SetStatus("Pending watch deletions processed.");
         }
-        catch(Exception ex){MessageBox.Show(ex.Message,"Watch deletion failed");SetStatus("Some watch deletions remain queued.");RefreshPending();}
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Watch deletion failed");
+            SetStatus("Some watch deletions remain queued.");
+            RefreshPending();
+        }
     }
-    private void SaveSettings_Click(object s,RoutedEventArgs e)
+
+    private void SaveSettings_Click(object s, RoutedEventArgs e)
     {
-        _settings.LibraryPath=SettingsLibraryPath.Text.Trim();_settings.AdbPath=SettingsAdbPath.Text.Trim();_settings.WatchPath=SettingsWatchPath.Text.Trim();
-        if(SettingsBitrate.SelectedItem is ComboBoxItem i&&int.TryParse(i.Content.ToString(),out var b))_settings.Mp3BitrateKbps=b;
-        _settingsService.Save(_settings);_adb=new AdbService(_settings.AdbPath);LibraryPathLabel.Text=_settings.LibraryPath;SetStatus("Settings saved.");
+        _settings.LibraryPath = SettingsLibraryPath.Text.Trim();
+        _settings.AdbPath = SettingsAdbPath.Text.Trim();
+        _settings.YtDlpPath = SettingsYtDlpPath.Text.Trim();
+        _settings.FfmpegPath = SettingsFfmpegPath.Text.Trim();
+        _settings.WatchPath = SettingsWatchPath.Text.Trim();
+        if (SettingsBitrate.SelectedItem is ComboBoxItem item && int.TryParse(item.Content.ToString(), out var bitrate))
+            _settings.Mp3BitrateKbps = bitrate;
+
+        _settingsService.Save(_settings);
+        _adb = new AdbService(_settings.AdbPath);
+        _ytDlp = new YtDlpService(_settings.YtDlpPath, _settings.FfmpegPath);
+        LibraryPathLabel.Text = _settings.LibraryPath;
+        SetStatus("Settings saved.");
     }
 }
