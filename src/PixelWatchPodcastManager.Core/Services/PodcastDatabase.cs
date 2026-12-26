@@ -191,6 +191,12 @@ public sealed class PodcastDatabase
             command.Parameters.AddWithValue("$published", video.PublishedAt?.ToString("O") ?? (object)DBNull.Value);
             command.Parameters.AddWithValue("$discovered", DateTimeOffset.UtcNow.ToString("O"));
             added += command.ExecuteNonQuery();
+            using var update = connection.CreateCommand();
+            update.Transaction = transaction;
+            update.CommandText = "UPDATE Episodes SET ChannelName = COALESCE(ChannelName, $channel) WHERE VideoId = $id";
+            update.Parameters.AddWithValue("$channel", video.ChannelName ?? (object)DBNull.Value);
+            update.Parameters.AddWithValue("$id", video.VideoId);
+            update.ExecuteNonQuery();
         }
         transaction.Commit();
         return added;
