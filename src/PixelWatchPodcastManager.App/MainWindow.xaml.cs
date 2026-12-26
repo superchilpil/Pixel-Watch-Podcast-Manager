@@ -676,6 +676,157 @@ public partial class MainWindow : Window
         DownloadSelectedButton.IsEnabled = !busy;
     }
 
+    private string? PromptForValue(string title, string prompt, string initialValue = "", bool secret = false)
+    {
+        var dialog = new Window
+        {
+            Title = title,
+            Owner = this,
+            Width = 440,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            Background = new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromRgb(25, 31, 43)),
+            Foreground = System.Windows.Media.Brushes.White,
+            ShowInTaskbar = false
+        };
+
+        var panel = new StackPanel { Margin = new Thickness(18) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = prompt,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 12),
+            Foreground = System.Windows.Media.Brushes.White
+        });
+
+        TextBox? textBox = null;
+        System.Windows.Controls.PasswordBox? passwordBox = null;
+        if (secret)
+        {
+            passwordBox = new System.Windows.Controls.PasswordBox
+            {
+                Padding = new Thickness(8),
+                MaxLength = 6,
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+            panel.Children.Add(passwordBox);
+        }
+        else
+        {
+            textBox = new TextBox
+            {
+                Text = initialValue,
+                Padding = new Thickness(8),
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+            panel.Children.Add(textBox);
+        }
+
+        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = new Button { Content = "Cancel", MinWidth = 85, IsCancel = true };
+        var ok = new Button { Content = "Continue", MinWidth = 85, IsDefault = true };
+        ok.Click += (_, _) => dialog.DialogResult = true;
+        buttons.Children.Add(cancel);
+        buttons.Children.Add(ok);
+        panel.Children.Add(buttons);
+        dialog.Content = panel;
+        dialog.Loaded += (_, _) => { if (secret) passwordBox?.Focus(); else textBox?.Focus(); };
+
+        return dialog.ShowDialog() == true
+            ? secret ? passwordBox?.Password : textBox?.Text
+            : null;
+    }
+
+    private async void PairWatch_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _adb = new AdbService(SettingsAdbPath.Text.Trim());
+            SetStatus("Searching for the watch's wireless pairing service...");
+            var services = await _adb.GetMdnsServicesAsync();
+            var pairingEndpoints = AdbService.ParseMdnsEndpoints(services, "_adb-tls-pairing._tcp");
+
+            string? pairingEndpoint;
+            if (pairingEndpoints.Count == 1)
+            {
+                pairingEndpoint = pairingEndpoints[0];
+            }
+            else if (pairingEndpoints.Count > 1)
+            {
+                pairingEndpoint = PromptForValue("Select watch pairing endpoint",
+                    "Multiple pairing services were found. Enter the IP address and pairing port for the intended watch:\n"
+                    + string.Join("\n", pairingEndpoints));
+            }
+            else
+            {
+                pairingEndpoint = PromptForValue("Pair new watch",
+                    "No pairing service was found automatically. On the watch, open Settings → Developer options → Wireless debugging → Pair new device, then enter the IP address and pairing port shown there (IP:port).");
+            }
+
+            if (string.IsNullOrWhiteSpace(pairingEndpoint)) return;
+            var code = PromptForValue("Wireless debugging code",
+                "Enter the six-digit pairing code shown on the watch.", secret: true);
+            if (string.IsNullOrWhiteSpace(code)) return;
+            if (code.Length != 6 || code.Any(character => !char.IsDigit(character)))
+            {
+                MessageBox.Show("The pairing code must contain exactly six digits.", "Invalid pairing code",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            SetStatus("Pairing with watch...");
+            await _adb.PairAsync(pairingEndpoint, code);
+
+            // Pairing and debugging use different ports. Wait for the separate
+            // connect service to appear rather than reusing the pairing port.
+            string? connectEndpoint = null;
+            for (var attempt = 0; attempt < 15; attempt++)
+            {
+                var currentServices = await _adb.GetMdnsServicesAsync();
+                var connectEndpoints = AdbService.ParseMdnsEndpoints(currentServices, "_adb-tls-connect._tcp");
+                if (connectEndpoints.Count == 1)
+                {
+                    connectEndpoint = connectEndpoints[0];
+                    break;
+                }
+                if (connectEndpoints.Count > 1)
+                {
+                    connectEndpoint = PromptForValue("Select debugging endpoint",
+                        "Multiple debugging services were found. Enter the IP address and debugging port for this watch:\n"
+                        + string.Join("\n", connectEndpoints));
+                    break;
+                }
+                await Task.Delay(TimeSpan.FromSeconds(1));
+            }
+
+            if (string.IsNullOrWhiteSpace(connectEndpoint))
+            {
+                connectEndpoint = PromptForValue("Wireless debugging endpoint",
+                    "Pairing succeeded, but ADB could not discover the separate debugging endpoint. Enter the IP address and debugging port shown on the watch's Wireless debugging screen (IP:port).");
+            }
+            if (string.IsNullOrWhiteSpace(connectEndpoint)) return;
+
+            SetStatus("Connecting to watch...");
+            await _adb.ConnectAsync(connectEndpoint);
+            var watch = await _adb.GetConnectedWatchInfoAsync();
+            if (watch is null)
+                throw new InvalidOperationException("ADB pairing completed, but the watch did not appear as an authorized connected device.");
+
+            await RefreshWatchAfterDelete();
+            await RefreshDashboardWatchStatusAsync();
+            SetStatus($"Paired and connected to {watch.Model}.");
+            MessageBox.Show($"Wireless debugging is paired and connected to {watch.Model}.",
+                "Watch connected", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Wireless pairing failed.");
+            MessageBox.Show(ex.Message, "Could not pair watch", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private async void DiscoverWatch_Click(object s, RoutedEventArgs e)
     {
         try
