@@ -163,8 +163,9 @@ public partial class MainWindow : Window
     private void Sync_Click(object s, RoutedEventArgs e) => SetPage("Watch & Sync", 3);
     private void Settings_Click(object s, RoutedEventArgs e) => SetPage("Settings", 4);
 
-    private void AddPlaylist_Click(object s, RoutedEventArgs e)
+    private async void AddPlaylist_Click(object s, RoutedEventArgs e)
     {
+        if (_busy) return;
         var url = PlaylistUrl.Text.Trim();
         var title = PlaylistTitle.Text.Trim();
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
@@ -175,19 +176,28 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(title))
-            title = "YouTube playlist";
-
+        SetBusy(true);
         try
         {
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                EpisodeStatus.Text = "Retrieving playlist name from YouTube...";
+                _ytDlp = CreateYtDlpService();
+                title = await _ytDlp.GetPlaylistTitleAsync(url) ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(title))
+                    throw new InvalidDataException("YouTube did not return a playlist name. Enter a name manually and try again.");
+            }
+
             _db.AddPlaylist(url, title);
             RefreshPlaylists();
             PlaylistUrl.Clear();
             PlaylistTitle.Clear();
+            EpisodeStatus.Text = "Playlist added.";
             SetStatus("Playlist added.");
             RefreshDashboard();
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "Could not add playlist"); }
+        finally { SetBusy(false); }
     }
 
     private void RemovePlaylist_Click(object s, RoutedEventArgs e)
@@ -277,6 +287,12 @@ public partial class MainWindow : Window
                 EpisodeStatus.Text = $"Checking: {playlist.Title}";
                 SetStatus($"Checking playlist {playlist.Title}...");
                 var videos = await _ytDlp.GetPlaylistVideosAsync(playlist.Url);
+                if (string.Equals(playlist.Title, "YouTube playlist", StringComparison.OrdinalIgnoreCase))
+                {
+                    var actualTitle = await _ytDlp.GetPlaylistTitleAsync(playlist.Url);
+                    if (!string.IsNullOrWhiteSpace(actualTitle))
+                        _db.UpdatePlaylistTitle(playlist.Id, actualTitle);
+                }
                 var added = _db.AddDiscoveredEpisodes(playlist.Id, videos);
                 _db.UpdatePlaylistChecked(playlist.Id);
                 addedTotal += added;
