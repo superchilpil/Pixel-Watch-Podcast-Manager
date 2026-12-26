@@ -96,6 +96,17 @@ public sealed class PodcastDatabase
         return playlists;
     }
 
+    public void UpdatePlaylistTitle(long id, string title)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Playlists SET Title = $title WHERE Id = $id";
+        command.Parameters.AddWithValue("$title", title);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
     public void AddPlaylist(string url, string title)
     {
         using var connection = new SqliteConnection(_connectionString);
