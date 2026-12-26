@@ -171,18 +171,22 @@ public sealed class AdbService
             throw new ArgumentException("The watch file path must be an absolute path.", nameof(remotePath));
 
         var device = await GetConnectedSerialAsync(token);
-        await RunAsync(new[] { "-s", device, "shell", "rm", "-f", "--", ShellQuote(remotePath) }, token);
+        var quotedPath = ShellQuote(remotePath);
 
-        // rm -f returns success even when the target did not exist. Verify the
-        // actual filesystem state so the UI never reports a false successful deletion.
-        var verification = await RunAsync(new[]
-        {
-            "-s", device, "shell",
-            $"if [ -e {ShellQuote(remotePath)} ]; then echo EXISTS; else echo MISSING; fi"
-        }, token);
+        // Send one explicit shell script. This avoids ambiguity between Windows
+        // process argument handling, adb's shell protocol, and paths with spaces.
+        // Check both normal files and dangling symlinks after rm.
+        var script =
+            $"if [ ! -e {quotedPath} ] && [ ! -L {quotedPath} ]; then echo ALREADY_MISSING; exit 0; fi; " +
+            $"rm -f -- {quotedPath}; rm_status=$?; " +
+            $"if [ $rm_status -ne 0 ]; then echo RM_FAILED:$rm_status; ls -ld {quotedPath} 2>&1; exit $rm_status; fi; " +
+            $"if [ -e {quotedPath} ] || [ -L {quotedPath} ]; then echo DELETE_FAILED; ls -ld {quotedPath} 2>&1; exit 1; fi; " +
+            "echo DELETE_CONFIRMED";
 
-        if (!verification.Contains("MISSING", StringComparison.Ordinal))
-            throw new IOException($"ADB returned success, but the file still exists on the watch: {remotePath}");
+        var result = await RunAsync(new[] { "-s", device, "shell", script }, token);
+        if (!result.Contains("DELETE_CONFIRMED", StringComparison.Ordinal) &&
+            !result.Contains("ALREADY_MISSING", StringComparison.Ordinal))
+            throw new IOException($"The watch did not confirm deletion of '{remotePath}'. ADB response: {result.Trim()}");
     }
     public async Task PushFileAsync(string localPath, string remotePath, CancellationToken token = default)
     {
