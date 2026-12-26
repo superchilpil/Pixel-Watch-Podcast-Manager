@@ -30,9 +30,59 @@
 <Setter Property="Padding" Value="8,6"/><Setter Property="FontSize" Value="13"/>
 </Style>
 <Style TargetType="ComboBox">
-<Setter Property="Foreground" Value="#F1F3FA"/><Setter Property="Background" Value="#202838"/>
-<Setter Property="BorderBrush" Value="#46516A"/><Setter Property="BorderThickness" Value="1"/>
-<Setter Property="Padding" Value="7,4"/><Setter Property="FontSize" Value="13"/>
+<Setter Property="Foreground" Value="#F1F3FA"/>
+<Setter Property="Background" Value="#202838"/>
+<Setter Property="BorderBrush" Value="#46516A"/>
+<Setter Property="BorderThickness" Value="1"/>
+<Setter Property="Padding" Value="7,4"/>
+<Setter Property="FontSize" Value="13"/>
+<Setter Property="SnapsToDevicePixels" Value="True"/>
+<Setter Property="Template">
+<Setter.Value>
+<ControlTemplate TargetType="ComboBox">
+<Grid>
+<Border x:Name="ComboBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="3"/>
+<ToggleButton x:Name="DropDownToggle" Focusable="False" ClickMode="Press"
+IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+Background="Transparent" BorderThickness="0" Padding="0">
+<Grid>
+<ContentPresenter x:Name="SelectionPresenter" Margin="{TemplateBinding Padding}"
+HorizontalAlignment="Left" VerticalAlignment="Center"
+Content="{TemplateBinding SelectionBoxItem}"
+ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+TextElement.Foreground="{TemplateBinding Foreground}"
+IsHitTestVisible="False"/>
+<Path Data="M 0 0 L 4 4 L 8 0 Z" Fill="#AAB4C8"
+HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/>
+</Grid>
+</ToggleButton>
+<Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True"
+Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}"
+PopupAnimation="Fade">
+<Border Background="#202838" BorderBrush="#53627D" BorderThickness="1"
+MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+<ScrollViewer CanContentScroll="True" MaxHeight="240">
+<ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+</ScrollViewer>
+</Border>
+</Popup>
+</Grid>
+<ControlTemplate.Triggers>
+<Trigger Property="IsMouseOver" Value="True">
+<Setter TargetName="ComboBorder" Property="BorderBrush" Value="#7186AC"/>
+</Trigger>
+<Trigger Property="IsKeyboardFocusWithin" Value="True">
+<Setter TargetName="ComboBorder" Property="BorderBrush" Value="#69C7E8"/>
+<Setter TargetName="ComboBorder" Property="BorderThickness" Value="1.5"/>
+</Trigger>
+<Trigger Property="IsEnabled" Value="False">
+<Setter TargetName="ComboBorder" Property="Opacity" Value="0.5"/>
+</Trigger>
+</ControlTemplate.Triggers>
+</ControlTemplate>
+</Setter.Value>
+</Setter>
 </Style>
 <Style TargetType="ComboBoxItem">
 <Setter Property="Foreground" Value="#F1F3FA"/><Setter Property="Background" Value="#202838"/>
