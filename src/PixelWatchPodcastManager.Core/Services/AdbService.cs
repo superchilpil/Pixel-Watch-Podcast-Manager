@@ -2,6 +2,8 @@ using System.Diagnostics;
 
 namespace PixelWatchPodcastManager.Core.Services;
 
+public sealed record WatchDeviceInfo(string Serial, string Model, string Device, string Manufacturer);
+
 public sealed class AdbService
 {
     private readonly string _adbPath;
@@ -75,6 +77,36 @@ public sealed class AdbService
             result.Add(current.ToString());
 
         return result;
+    }
+
+
+    public async Task<WatchDeviceInfo?> GetConnectedWatchInfoAsync(CancellationToken token = default)
+    {
+        var devices = await RunAsync(new[] { "devices", "-l" }, token);
+        var line = devices.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(value => value.Trim())
+            .FirstOrDefault(value => (value.EndsWith(" device", StringComparison.Ordinal)
+                || value.Contains(" device ", StringComparison.Ordinal))
+                && !value.StartsWith("List of devices", StringComparison.OrdinalIgnoreCase));
+        if (line is null) return null;
+
+        var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var serial = parts[0];
+        var properties = parts.Skip(1).Select(part => part.Split(':', 2))
+            .Where(pair => pair.Length == 2).ToDictionary(pair => pair[0], pair => pair[1], StringComparer.OrdinalIgnoreCase);
+        var model = properties.GetValueOrDefault("model")?.Replace('_', ' ') ?? string.Empty;
+        var device = properties.GetValueOrDefault("device") ?? string.Empty;
+        var manufacturer = properties.GetValueOrDefault("manufacturer") ?? string.Empty;
+
+        if (string.IsNullOrWhiteSpace(model))
+            model = (await RunAsync(new[] { "-s", serial, "shell", "getprop", "ro.product.model" }, token)).Trim();
+        if (string.IsNullOrWhiteSpace(device))
+            device = (await RunAsync(new[] { "-s", serial, "shell", "getprop", "ro.product.device" }, token)).Trim();
+        if (string.IsNullOrWhiteSpace(manufacturer))
+            manufacturer = (await RunAsync(new[] { "-s", serial, "shell", "getprop", "ro.product.manufacturer" }, token)).Trim();
+
+        return new WatchDeviceInfo(serial, string.IsNullOrWhiteSpace(model) ? "Unknown Android device" : model,
+            device, manufacturer);
     }
 
     public async Task<string> DiscoverAsync(CancellationToken token = default)
