@@ -151,10 +151,10 @@ public partial class MainWindow : Window
 
     private async void CheckPlaylists_Click(object s, RoutedEventArgs e) => await CheckEnabledPlaylistsAsync();
 
-    private async Task CheckEnabledPlaylistsAsync()
+    private async Task CheckEnabledPlaylistsAsync(bool allEnabled = false)
     {
         if (_busy) return;
-        var selected = PlaylistGrid.SelectedItem as Playlist;
+        var selected = allEnabled ? null : PlaylistGrid.SelectedItem as Playlist;
         var playlists = selected is not null
             ? new[] { selected }
             : _db.GetPlaylists().Where(p => p.Enabled).ToArray();
@@ -433,7 +433,7 @@ public partial class MainWindow : Window
     private async void PlaylistTimer_Tick(object? sender, EventArgs e)
     {
         _playlistTimer.Stop();
-        try { await CheckEnabledPlaylistsAsync(); }
+        try { await CheckEnabledPlaylistsAsync(allEnabled: true); }
         finally { if (_settings.AutoCheckEnabled) _playlistTimer.Start(); }
     }
 
