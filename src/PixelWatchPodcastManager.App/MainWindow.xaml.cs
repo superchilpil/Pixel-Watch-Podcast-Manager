@@ -303,7 +303,7 @@ public partial class MainWindow : Window
     {
         if (_busy) return;
         var url = PlaylistUrl.Text.Trim();
-        string title;
+        string title = string.Empty;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
             || !(uri.Host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase)
                 || uri.Host.EndsWith("youtu.be", StringComparison.OrdinalIgnoreCase)))
