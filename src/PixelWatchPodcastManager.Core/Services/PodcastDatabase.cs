@@ -45,6 +45,11 @@ public sealed class PodcastDatabase
 
             CREATE INDEX IF NOT EXISTS IX_Episodes_Status ON Episodes(Status);
 
+            CREATE TABLE IF NOT EXISTS PlaylistEpisodes(
+                PlaylistId INTEGER NOT NULL,
+                VideoId TEXT NOT NULL,
+                PRIMARY KEY(PlaylistId, VideoId));
+
             CREATE TABLE IF NOT EXISTS PendingWatchDeletions(
                 Id INTEGER PRIMARY KEY AUTOINCREMENT,
                 LocalPath TEXT NOT NULL,
@@ -61,6 +66,12 @@ public sealed class PodcastDatabase
             migration.ExecuteNonQuery();
         }
         catch (SqliteException ex) when (ex.SqliteErrorCode == 1 && ex.Message.Contains("duplicate column", StringComparison.OrdinalIgnoreCase)) { }
+
+        using (var backfill = connection.CreateCommand())
+        {
+            backfill.CommandText = "INSERT OR IGNORE INTO PlaylistEpisodes(PlaylistId, VideoId) SELECT PlaylistId, VideoId FROM Episodes";
+            backfill.ExecuteNonQuery();
+        }
     }
 
     public List<Playlist> GetPlaylists()
@@ -101,6 +112,12 @@ public sealed class PodcastDatabase
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
         using var command = connection.CreateCommand();
+        using (var mapping = connection.CreateCommand())
+        {
+            mapping.CommandText = "DELETE FROM PlaylistEpisodes WHERE PlaylistId = $id";
+            mapping.Parameters.AddWithValue("$id", id);
+            mapping.ExecuteNonQuery();
+        }
         command.CommandText = "DELETE FROM Playlists WHERE Id = $id";
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
@@ -197,24 +214,36 @@ public sealed class PodcastDatabase
             update.Parameters.AddWithValue("$channel", video.ChannelName ?? (object)DBNull.Value);
             update.Parameters.AddWithValue("$id", video.VideoId);
             update.ExecuteNonQuery();
+            using var mapping = connection.CreateCommand();
+            mapping.Transaction = transaction;
+            mapping.CommandText = "INSERT OR IGNORE INTO PlaylistEpisodes(PlaylistId, VideoId) VALUES($playlist, $id)";
+            mapping.Parameters.AddWithValue("$playlist", playlistId);
+            mapping.Parameters.AddWithValue("$id", video.VideoId);
+            mapping.ExecuteNonQuery();
         }
         transaction.Commit();
         return added;
     }
 
-    public List<EpisodeRecord> GetEpisodes(bool includeDownloaded = true)
+    public List<EpisodeRecord> GetEpisodes(bool includeDownloaded = true, long? playlistId = null)
     {
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT e.Id, e.VideoId, e.Title, e.ChannelName, e.PlaylistId, COALESCE(p.Title, 'Removed playlist'),
+            SELECT e.Id, e.VideoId, e.Title, e.ChannelName, COALESCE($playlistId, e.PlaylistId),
+                   COALESCE(selected.Title, original.Title, 'Removed playlist'),
                    e.WebpageUrl, e.Status, e.LocalFilePath, e.PublishedAt, e.DiscoveredAt, e.LastError
-            FROM Episodes e LEFT JOIN Playlists p ON p.Id = e.PlaylistId
+            FROM Episodes e
+            LEFT JOIN Playlists original ON original.Id = e.PlaylistId
+            LEFT JOIN PlaylistEpisodes pe ON pe.VideoId = e.VideoId AND pe.PlaylistId = $playlistId
+            LEFT JOIN Playlists selected ON selected.Id = pe.PlaylistId
             WHERE ($includeDownloaded = 1 OR e.Status <> 'Downloaded')
+              AND ($playlistId IS NULL OR pe.PlaylistId IS NOT NULL)
             ORDER BY e.DiscoveredAt DESC
             """;
         command.Parameters.AddWithValue("$includeDownloaded", includeDownloaded ? 1 : 0);
+        command.Parameters.AddWithValue("$playlistId", playlistId is null ? DBNull.Value : playlistId.Value);
         using var reader = command.ExecuteReader();
         var result = new List<EpisodeRecord>();
         while (reader.Read())
@@ -254,6 +283,12 @@ public sealed class PodcastDatabase
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
         using var command = connection.CreateCommand();
+        using (var mapping = connection.CreateCommand())
+        {
+            mapping.CommandText = "DELETE FROM PlaylistEpisodes WHERE VideoId = (SELECT VideoId FROM Episodes WHERE Id = $id)";
+            mapping.Parameters.AddWithValue("$id", episodeId);
+            mapping.ExecuteNonQuery();
+        }
         command.CommandText = "DELETE FROM Episodes WHERE Id = $id";
         command.Parameters.AddWithValue("$id", episodeId);
         command.ExecuteNonQuery();
