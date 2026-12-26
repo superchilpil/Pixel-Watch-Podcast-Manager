@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace PixelWatchPodcastManager.Core.Services;
 
-public sealed record DiscoveredVideo(string VideoId, string Title, DateTimeOffset? PublishedAt, string WebpageUrl);
+public sealed record DiscoveredVideo(string VideoId, string Title, string? ChannelName, DateTimeOffset? PublishedAt, string WebpageUrl);
 
 public sealed class YtDlpService
 {
@@ -49,7 +49,8 @@ public sealed class YtDlpService
             if (uploadDate is { Length: 8 } && DateTime.TryParseExact(uploadDate, "yyyyMMdd", null,
                 System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
                 published = new DateTimeOffset(parsed, TimeSpan.Zero);
-            videos.Add(new DiscoveredVideo(id, string.IsNullOrWhiteSpace(title) ? id : title, published, url));
+            var channel = ReadString(entry, "channel") ?? ReadString(entry, "uploader");
+            videos.Add(new DiscoveredVideo(id, string.IsNullOrWhiteSpace(title) ? id : title, channel, published, url));
         }
         return videos;
     }
