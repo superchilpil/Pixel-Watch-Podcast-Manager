@@ -171,22 +171,23 @@ public sealed class AdbService
             throw new ArgumentException("The watch file path must be an absolute path.", nameof(remotePath));
 
         var device = await GetConnectedSerialAsync(token);
-        var quotedPath = ShellQuote(remotePath);
 
-        // Send one explicit shell script. This avoids ambiguity between Windows
-        // process argument handling, adb's shell protocol, and paths with spaces.
-        // Check both normal files and dangling symlinks after rm.
-        var script =
-            $"if [ ! -e {quotedPath} ] && [ ! -L {quotedPath} ]; then echo ALREADY_MISSING; exit 0; fi; " +
-            $"rm -f -- {quotedPath}; rm_status=$?; " +
-            $"if [ $rm_status -ne 0 ]; then echo RM_FAILED:$rm_status; ls -ld {quotedPath} 2>&1; exit $rm_status; fi; " +
-            $"if [ -e {quotedPath} ] || [ -L {quotedPath} ]; then echo DELETE_FAILED; ls -ld {quotedPath} 2>&1; exit 1; fi; " +
-            "echo DELETE_CONFIRMED";
+        // Pass the remote path as its own ADB argument. Platform-tools quotes each
+        // shell argument for the device, so spaces in paths remain literal. Avoid
+        // embedding a compound shell script or relying on rm's optional "--" flag.
+        await RunAsync(new[] { "-s", device, "shell", "rm", "-f", remotePath }, token);
 
-        var result = await RunAsync(new[] { "-s", device, "shell", script }, token);
-        if (!result.Contains("DELETE_CONFIRMED", StringComparison.Ordinal) &&
-            !result.Contains("ALREADY_MISSING", StringComparison.Ordinal))
-            throw new IOException($"The watch did not confirm deletion of '{remotePath}'. ADB response: {result.Trim()}");
+        // Verify independently. A successful rm exit code alone is not enough:
+        // some watch storage layers can report success while retaining the file.
+        try
+        {
+            await RunAsync(new[] { "-s", device, "shell", "test", "!", "-e", remotePath }, token);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new IOException(
+                $"ADB ran the delete command, but the file still exists on the watch: '{remotePath}'. {ex.Message}", ex);
+        }
     }
     public async Task PushFileAsync(string localPath, string remotePath, CancellationToken token = default)
     {
