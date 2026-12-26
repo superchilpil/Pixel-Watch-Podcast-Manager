@@ -2,12 +2,19 @@ using System.Text.Json;
 
 namespace PixelWatchPodcastManager.Core.Services;
 
-public static class ToolPaths\n{\n    public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PixelWatchPodcastManager", "Tools");\n    public static string DefaultAdbPath => Path.Combine(Root, "platform-tools", "adb.exe");\n    public static string DefaultYtDlpPath => Path.Combine(Root, "yt-dlp", "yt-dlp.exe");\n    public static string DefaultFfmpegPath => Path.Combine(Root, "ffmpeg", "bin");\n}\n\npublic sealed class AppSettings
+public static class ToolPaths
+{
+    public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PixelWatchPodcastManager", "Tools");
+    public static string DefaultAdbPath => Path.Combine(Root, "platform-tools", "adb.exe");
+    public static string DefaultYtDlpPath => Path.Combine(Root, "yt-dlp", "yt-dlp.exe");
+    public static string DefaultFfmpegPath => Path.Combine(Root, "ffmpeg", "bin");
+}
+
+public sealed class AppSettings
 {
     public string LibraryPath { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "Watch Podcasts");
-    public string AdbPath { get; set; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Watch Podcasts", "platform-tools-latest-windows", "adb.exe");
+    public string AdbPath { get; set; } = ToolPaths.DefaultAdbPath;
     public string WatchPath { get; set; } = "/sdcard/Music/Podcasts/";
     public int Mp3BitrateKbps { get; set; } = 320;
     public string YtDlpPath { get; set; } = ToolPaths.DefaultYtDlpPath;
