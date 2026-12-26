@@ -148,6 +148,13 @@ public sealed class AdbService
     {
         var device = await GetConnectedSerialAsync(token);
         var normalizedPath = watchPath.TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(normalizedPath))
+            throw new ArgumentException("The watch destination folder is empty.", nameof(watchPath));
+
+        // A first sync may target a folder that does not exist on the watch yet.
+        // Create it before running find; Android find returns a non-zero exit code
+        // for a missing root, which previously prevented both sync workflows.
+        await RunAsync(new[] { "-s", device, "shell", "mkdir", "-p", normalizedPath }, token);
         return await RunAsync(
             new[] { "-s", device, "shell", "find", normalizedPath, "-type", "f" }, token);
     }
