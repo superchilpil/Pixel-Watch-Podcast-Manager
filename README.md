@@ -48,6 +48,32 @@ The app mirrors the contents of your tracked YouTube playlists across your PC li
 - Keep deletion requests queued if the watch is disconnected; they are applied during a later sync.
 - Directly select and delete files from the watch when needed.
 
+
+
+### WearOSMediaPlayer metadata and artwork export
+
+Watch sync now mirrors a versioned metadata package alongside podcast MP3s:
+
+```text
+Music/Podcasts/
+  Playlist Name/
+    Episode Title [VIDEO_ID].mp3
+  .wearosmediaplayer/
+    episodes/
+      VIDEO_ID.json
+    thumbnails/
+      VIDEO_ID.jpg
+```
+
+- The PC manager downloads a JPG thumbnail from YouTube when it is missing from the local metadata cache.
+- Each episode JSON includes `schemaVersion`, provider, video ID, title, channel, YouTube URL, playlist ID/title, publication date, thumbnail path, and audio-file path.
+- Both the full-library sync and selected-episode sync transfer the manifest and thumbnail. Existing watch files are skipped.
+- Metadata is generated on demand during sync, so older MP3 downloads gain thumbnails the next time they are synchronized.
+- Removing an episode queues its watch-side JSON and thumbnail for deletion using the existing deferred deletion mechanism.
+- The metadata package is independent of the PC SQLite database and is designed to be consumed directly by WearOSMediaPlayer. Schema changes should increment `schemaVersion`.
+
+The first sync of an older library may take longer because the manager must retrieve missing thumbnails from YouTube. Subsequent syncs reuse the local JPG cache.
+
 ### Dashboard and settings
 - View playlist, local library, discovered episode, and pending deletion counts.
 - Configure the local library folder, ADB path, watch destination, MP3 bitrate, and automatic playlist-check interval.
