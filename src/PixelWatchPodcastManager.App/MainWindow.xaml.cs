@@ -674,6 +674,43 @@ public partial class MainWindow : Window
         SetStatus("Deleted locally and queued watch removals.");
     }
 
+
+    private int DeleteOrphanedPlaylistEpisodes(IReadOnlyList<EpisodeRecord> episodes)
+    {
+        var deletedFiles = 0;
+        var root = Path.GetFullPath(_settings.LibraryPath)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+        foreach (var episode in episodes)
+        {
+            if (string.IsNullOrWhiteSpace(episode.LocalFilePath)) continue;
+
+            var localPath = Path.GetFullPath(episode.LocalFilePath);
+            if (!localPath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var relative = Path.GetRelativePath(_settings.LibraryPath, localPath).Replace('\\', '/');
+            var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
+
+            if (File.Exists(localPath))
+            {
+                File.Delete(localPath);
+                deletedFiles++;
+            }
+
+            _db.QueueDeletion(localPath, remote, Path.GetFileName(localPath));
+        }
+
+        if (episodes.Count > 0)
+        {
+            ScanLibrary_Click(this, new RoutedEventArgs());
+            RefreshPending();
+            RefreshEpisodes();
+        }
+
+        return deletedFiles;
+    }
+
     private async void CheckPlaylists_Click(object s, RoutedEventArgs e) => await CheckEnabledPlaylistsAsync();
 
     private async Task CheckEnabledPlaylistsAsync(bool allEnabled = false, bool silent = false)
@@ -707,8 +744,12 @@ public partial class MainWindow : Window
                         _db.UpdatePlaylistTitle(playlist.Id, actualTitle);
                 }
                 var added = _db.AddDiscoveredEpisodes(playlist.Id, videos);
+                var removed = _db.RemoveMissingPlaylistEpisodes(playlist.Id, videos.Select(video => video.VideoId));
+                var deletedFiles = DeleteOrphanedPlaylistEpisodes(removed);
                 _db.UpdatePlaylistChecked(playlist.Id);
                 addedTotal += added;
+                if (removed.Count > 0)
+                    SetStatus($"Playlist {playlist.Title}: removed {removed.Count} video(s) no longer listed; deleted {deletedFiles} PC file(s) and queued watch removals.");
             }
 
             RefreshPlaylists();
@@ -1132,7 +1173,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (confirm && MessageBox.Show("Push every MP3 missing from the connected watch? Existing files will be left untouched.",
+        var pendingDeletions = _db.GetPendingDeletions();
+        if (confirm && MessageBox.Show(
+            $"Push every MP3 missing from the connected watch and remove {pendingDeletions.Count} queued file(s)? Existing files will be left untouched.",
             "Confirm watch sync", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
 
         SetBusy(true);
@@ -1147,6 +1190,22 @@ public partial class MainWindow : Window
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var localFiles = Directory.EnumerateFiles(_settings.LibraryPath, "*.mp3", SearchOption.AllDirectories).ToList();
+
+            // Apply queued removals before pushing files so deleted episodes cannot be restored to the watch.
+            foreach (var deletion in pendingDeletions)
+            {
+                try
+                {
+                    await _adb.DeleteRemoteFileAsync(deletion.RemotePath);
+                    _db.ResolveDeletion(deletion.Id);
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    WatchStatus.Text = $"Could not remove {deletion.FileName} from the watch — {ex.Message}";
+                }
+            }
+            RefreshPending();
             for (var index = 0; index < localFiles.Count; index++)
             {
                 var local = localFiles[index];

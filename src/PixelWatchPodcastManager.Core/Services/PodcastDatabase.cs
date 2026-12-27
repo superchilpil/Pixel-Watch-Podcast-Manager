@@ -236,6 +236,77 @@ public sealed class PodcastDatabase
         return added;
     }
 
+
+    public List<EpisodeRecord> RemoveMissingPlaylistEpisodes(long playlistId, IEnumerable<string> currentVideoIds)
+    {
+        var currentIds = currentVideoIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+
+        var removedFromPlaylist = new List<EpisodeRecord>();
+        using (var select = connection.CreateCommand())
+        {
+            select.Transaction = transaction;
+            select.CommandText = """
+                SELECT e.Id, e.VideoId, e.Title, e.ChannelName, e.PlaylistId, p.Title,
+                       e.WebpageUrl, e.Status, e.LocalFilePath, e.PublishedAt, e.DiscoveredAt, e.LastError
+                FROM PlaylistEpisodes pe
+                JOIN Episodes e ON e.VideoId = pe.VideoId
+                LEFT JOIN Playlists p ON p.Id = e.PlaylistId
+                WHERE pe.PlaylistId = $playlist
+                """;
+            select.Parameters.AddWithValue("$playlist", playlistId);
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                var videoId = reader.GetString(1);
+                if (currentIds.Contains(videoId)) continue;
+                removedFromPlaylist.Add(new EpisodeRecord(
+                    reader.GetInt64(0), videoId, reader.GetString(2),
+                    reader.IsDBNull(3) ? null : reader.GetString(3),
+                    reader.GetInt64(4), reader.IsDBNull(5) ? "Removed playlist" : reader.GetString(5),
+                    reader.GetString(6), reader.GetString(7),
+                    reader.IsDBNull(8) ? null : reader.GetString(8),
+                    reader.IsDBNull(9) ? null : DateTimeOffset.Parse(reader.GetString(9)),
+                    DateTimeOffset.Parse(reader.GetString(10)),
+                    reader.IsDBNull(11) ? null : reader.GetString(11)));
+            }
+        }
+
+        var orphaned = new List<EpisodeRecord>();
+        foreach (var episode in removedFromPlaylist)
+        {
+            using (var removeMapping = connection.CreateCommand())
+            {
+                removeMapping.Transaction = transaction;
+                removeMapping.CommandText = "DELETE FROM PlaylistEpisodes WHERE PlaylistId = $playlist AND VideoId = $video";
+                removeMapping.Parameters.AddWithValue("$playlist", playlistId);
+                removeMapping.Parameters.AddWithValue("$video", episode.VideoId);
+                removeMapping.ExecuteNonQuery();
+            }
+
+            using var membership = connection.CreateCommand();
+            membership.Transaction = transaction;
+            membership.CommandText = "SELECT EXISTS(SELECT 1 FROM PlaylistEpisodes WHERE VideoId = $video)";
+            membership.Parameters.AddWithValue("$video", episode.VideoId);
+            if (Convert.ToInt64(membership.ExecuteScalar()) != 0) continue;
+
+            using var deleteEpisode = connection.CreateCommand();
+            deleteEpisode.Transaction = transaction;
+            deleteEpisode.CommandText = "DELETE FROM Episodes WHERE Id = $id";
+            deleteEpisode.Parameters.AddWithValue("$id", episode.Id);
+            deleteEpisode.ExecuteNonQuery();
+            orphaned.Add(episode);
+        }
+
+        transaction.Commit();
+        return orphaned;
+    }
+
     public List<EpisodeRecord> GetEpisodes(bool includeDownloaded = true, long? playlistId = null)
     {
         using var connection = new SqliteConnection(_connectionString);
