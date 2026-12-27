@@ -109,8 +109,11 @@ public sealed class YtDlpService
     {
         if (Uri.TryCreate(videoUrl, UriKind.Absolute, out var uri))
         {
-            var queryId = System.Web.HttpUtility.ParseQueryString(uri.Query).Get("v");
-            if (!string.IsNullOrWhiteSpace(queryId)) return queryId;
+            var queryId = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Select(part => part.Split('=', 2))
+                .FirstOrDefault(parts => parts.Length == 2 && parts[0].Equals("v", StringComparison.OrdinalIgnoreCase));
+            if (queryId is { Length: 2 } && !string.IsNullOrWhiteSpace(queryId[1]))
+                return Uri.UnescapeDataString(queryId[1]);
             var last = uri.Segments.LastOrDefault()?.Trim('/');
             if (!string.IsNullOrWhiteSpace(last)) return last;
         }
