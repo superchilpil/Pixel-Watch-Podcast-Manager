@@ -4,6 +4,9 @@ Pixel Watch Podcast Manager is a Windows desktop application that keeps YouTube 
 
 The PC library is the source of truth. The app tracks playlist episodes, manages local downloads, compares the library with files on the watch, and lets you apply watch-side deletions deliberately.
 
+> **Copyright and responsible use**  
+> Pixel Watch Podcast Manager is a media-management tool and does not condone, encourage, or authorize piracy, copyright infringement, or unauthorized downloading or distribution of copyrighted material. Users are responsible for ensuring they have the necessary rights or permission to download, convert, store, and transfer any content they use with this application. Please respect content creators, copyright law, and applicable platform terms.
+
 ## Features
 
 ### YouTube playlist management
@@ -11,6 +14,8 @@ The PC library is the source of truth. The app tracks playlist episodes, manages
 - Enable or disable playlists without removing them.
 - Check one selected playlist or check all enabled playlists.
 - Automatically check enabled playlists on a configurable interval while the app is running (default: every 24 hours; configurable from 1 to 168 hours).
+- Optionally enable **Automatic Watch Updates** from the dashboard. This is off by default; when enabled, the app checks the wireless ADB connection hourly and, when the watch is detected as connected, checks enabled playlists, downloads new episodes, and pushes missing library files to the watch.
+- Show a Windows notification when an automatic watch update finishes or fails, and display the last automatic update time and result on the dashboard.
 - Discover episode titles, channel names, publication dates, and video IDs.
 - Store playlist and episode state in a local SQLite database.
 - Avoid duplicate episode records using YouTube video IDs, including videos that appear in more than one tracked playlist.
@@ -45,6 +50,7 @@ The PC library is the source of truth. The app tracks playlist episodes, manages
 ### Dashboard and settings
 - View playlist, local library, discovered episode, and pending deletion counts.
 - Configure the local library folder, ADB path, watch destination, MP3 bitrate, and automatic playlist-check interval.
+- Toggle automatic watch updates directly from the dashboard; the preference and last-run result are saved between launches.
 - Save application settings locally between launches.
 
 ## How it works
@@ -56,7 +62,7 @@ The PC library is the source of truth. The app tracks playlist episodes, manages
 5. **Sync missing files.** Choose **Push Missing Library Files**. The app compares the local MP3 paths with the watch listing, skips files already present, and transfers missing files while preserving folder structure.
 6. **Apply deletions when ready.** When a local library file is deleted, its matching watch path is queued. Connect the watch and use **Apply Pending Deletions** to remove queued copies. This is separate from the upload operation.
 
-Automatic playlist checks run only while the desktop application is running. They do not run after the app has been fully exited or Windows has restarted.
+Automatic playlist checks and automatic watch updates run only while the desktop application is running (including while it is minimized to the notification area). They do not run after the app has been fully exited or Windows has restarted. Automatic Watch Updates are opt-in and disabled by default. When enabled, the app polls ADB hourly; a detected connection triggers a playlist check, downloads newly discovered episodes, and pushes missing local MP3s. Existing watch files are left untouched, and the app never automatically deletes files from the watch.
 
 ## First-time setup
 
@@ -151,7 +157,8 @@ This includes the SQLite podcast database, settings file, and managed tools. You
 
 ## Current limitations
 
-- Automatic playlist checks require the app to remain running. They do not run as a Windows scheduled task after the app exits.
+- Automatic playlist checks and automatic watch updates require the app to remain running. They do not run as a Windows scheduled task after the app exits.
+- Automatic Watch Updates are disabled by default and require enabling the dashboard toggle. The connection is checked hourly, so a reconnection may take up to about an hour to be detected. Windows notifications report the completion or failure of the automatic attempt.
 - YouTube availability, rate limits, and access restrictions can still prevent individual videos from being discovered or downloaded.
 - Wireless debugging requires the watch to have Wireless debugging enabled and be reachable from the PC. Some networks may block device discovery; manual IP:port entry is provided as a fallback.
 - **Push Missing Library Files** only uploads missing files. It does not automatically remove files that are no longer in the PC library; use the pending-deletion workflow for that.

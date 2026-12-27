@@ -48,6 +48,9 @@ public sealed class AppSettings
     public string FfmpegPath { get; set; } = ToolPaths.DefaultFfmpegPath;
     public bool AutoCheckEnabled { get; set; } = true;
     public int CheckIntervalHours { get; set; } = 24;
+    public bool AutoWatchUpdatesEnabled { get; set; } = false;
+    public DateTimeOffset? LastAutomaticWatchUpdate { get; set; }
+    public string LastAutomaticWatchUpdateResult { get; set; } = "Not run yet";
 }
 
 public sealed class SettingsService

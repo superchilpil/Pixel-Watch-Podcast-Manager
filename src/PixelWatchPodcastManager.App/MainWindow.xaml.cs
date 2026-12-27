@@ -27,6 +27,10 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<LibraryRow> _library = new();
     private bool _busy;
     private readonly DispatcherTimer _playlistTimer = new();
+    private readonly DispatcherTimer _watchMonitorTimer = new();
+    private bool? _watchWasConnected;
+    private bool _watchUpdatePending;
+    private bool _automaticWatchUpdateRunning;
     private Forms.NotifyIcon? _trayIcon;
     private bool _allowExit;
     private static readonly HttpClient UpdateHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
@@ -54,6 +58,8 @@ public partial class MainWindow : Window
         SettingsYtDlpPath.Text = _settings.PythonPath;
         SettingsFfmpegPath.Text = _settings.FfmpegPath;
         SettingsAutoCheck.IsChecked = _settings.AutoCheckEnabled;
+        AutoWatchUpdatesToggle.IsChecked = _settings.AutoWatchUpdatesEnabled;
+        RefreshAutomaticWatchUpdateStatus();
         SettingsCheckIntervalHours.Text = _settings.CheckIntervalHours.ToString();
         SettingsWatchPath.Text = _settings.WatchPath;
         SettingsBitrate.SelectedIndex = _settings.Mp3BitrateKbps switch { 128 => 0, 192 => 1, 256 => 2, _ => 3 };
@@ -69,6 +75,7 @@ public partial class MainWindow : Window
         Pages.SelectedIndex = 0;
         PageTitle.Text = "Dashboard";
         ConfigurePlaylistTimer();
+        ConfigureWatchMonitor();
         var bootstrapper = new ToolBootstrapper();
         var missing = new List<string>();
         if (!File.Exists(_settings.AdbPath) && !bootstrapper.IsAdbInstalled) missing.Add("Android Platform Tools (ADB)");
@@ -129,6 +136,128 @@ public partial class MainWindow : Window
         new(_settings.PythonPath, _settings.FfmpegPath, _settings.NodePath, _settings.BgutilServerPath);
 
     private void SetPage(string title, int tab) { PageTitle.Text = title; Pages.SelectedIndex = tab; }
+
+    private void RefreshAutomaticWatchUpdateStatus()
+    {
+        var lastRun = _settings.LastAutomaticWatchUpdate is { } timestamp
+            ? timestamp.ToLocalTime().ToString("g")
+            : "Never";
+        AutomaticWatchUpdateStatus.Text = $"Last automatic update: {lastRun} — {_settings.LastAutomaticWatchUpdateResult}";
+    }
+
+    private void ConfigureWatchMonitor()
+    {
+        _watchMonitorTimer.Stop();
+        _watchMonitorTimer.Tick -= WatchMonitorTimer_Tick;
+        if (!_settings.AutoWatchUpdatesEnabled) return;
+        _watchMonitorTimer.Interval = TimeSpan.FromHours(1);
+        _watchMonitorTimer.Tick += WatchMonitorTimer_Tick;
+        _watchMonitorTimer.Start();
+    }
+
+    private async void AutoWatchUpdatesToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        _settings.AutoWatchUpdatesEnabled = AutoWatchUpdatesToggle.IsChecked == true;
+        _settingsService.Save(_settings);
+        ConfigureWatchMonitor();
+        SetStatus(_settings.AutoWatchUpdatesEnabled
+            ? "Automatic watch updates enabled. Checking the current ADB connection..."
+            : "Automatic watch updates disabled.");
+        if (_settings.AutoWatchUpdatesEnabled)
+            await PollWatchConnectionAsync();
+    }
+
+    private async void WatchMonitorTimer_Tick(object? sender, EventArgs e) =>
+        await PollWatchConnectionAsync();
+
+    private async Task PollWatchConnectionAsync()
+    {
+        if (!_settings.AutoWatchUpdatesEnabled || _automaticWatchUpdateRunning) return;
+        try
+        {
+            _adb = new AdbService(_settings.AdbPath);
+            var watch = await _adb.GetConnectedWatchInfoAsync();
+            var connected = watch is not null;
+            if (connected && _watchWasConnected != true)
+                _watchUpdatePending = true;
+            _watchWasConnected = connected;
+
+            if (connected)
+            {
+                var manufacturer = watch!.Manufacturer?.Trim();
+                var model = watch.Model?.Replace('_', ' ').Trim();
+                var watchName = string.Join(" ", new[] { manufacturer, model }
+                    .Where(value => !string.IsNullOrWhiteSpace(value))
+                    .Distinct(StringComparer.OrdinalIgnoreCase));
+                DashboardWatchStatus.Text = $"Watch status: Connected — {watchName}";
+                DashboardWatchStatus.Foreground = new System.Windows.Media.SolidColorBrush(
+                    System.Windows.Media.Color.FromRgb(34, 197, 94));
+                if (_watchUpdatePending && !_busy)
+                    await RunAutomaticWatchUpdateAsync();
+            }
+            else
+            {
+                DashboardWatchStatus.Text = "Watch status: Disconnected";
+                DashboardWatchStatus.Foreground = new System.Windows.Media.SolidColorBrush(
+                    System.Windows.Media.Color.FromRgb(239, 68, 68));
+            }
+        }
+        catch (Exception ex)
+        {
+            DashboardWatchStatus.Text = $"Watch status: Unavailable — {ex.Message}";
+        }
+    }
+
+    private async Task RunAutomaticWatchUpdateAsync()
+    {
+        if (_automaticWatchUpdateRunning || _busy || !_settings.AutoWatchUpdatesEnabled) return;
+        _automaticWatchUpdateRunning = true;
+        _watchUpdatePending = false;
+        var result = "Completed";
+        try
+        {
+            SetStatus("Automatic watch update: checking enabled playlists...");
+            await CheckEnabledPlaylistsAsync(allEnabled: true, silent: true);
+            if (!_settings.AutoWatchUpdatesEnabled) return;
+
+            var pendingDownloads = _db.GetEpisodes(includeDownloaded: false);
+            if (pendingDownloads.Count > 0)
+            {
+                SetStatus($"Automatic watch update: downloading {pendingDownloads.Count} new episode(s)...");
+                await DownloadEpisodesAsync(pendingDownloads);
+            }
+            if (!_settings.AutoWatchUpdatesEnabled) return;
+
+            SetStatus("Automatic watch update: transferring missing files to the watch...");
+            await PushLibraryAsync(confirm: false, silent: true);
+            var syncSummary = StatusText.Text;
+            result = syncSummary.Contains("failed", StringComparison.OrdinalIgnoreCase)
+                ? syncSummary : "Finished; " + syncSummary;
+            SetStatus("Automatic watch update finished. " + syncSummary);
+            var notification = syncSummary.Length > 180 ? syncSummary[..180] : syncSummary;
+            _trayIcon?.ShowBalloonTip(5000, "Pixel Watch Podcast Manager",
+                "Automatic watch update finished. " + notification,
+                syncSummary.Contains("failed", StringComparison.OrdinalIgnoreCase)
+                    ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            result = "Failed: " + ex.Message;
+            SetStatus("Automatic watch update failed: " + ex.Message);
+            _trayIcon?.ShowBalloonTip(7000, "Automatic watch update failed",
+                ex.Message.Length > 180 ? ex.Message[..180] : ex.Message,
+                Forms.ToolTipIcon.Error);
+        }
+        finally
+        {
+            _settings.LastAutomaticWatchUpdate = DateTimeOffset.UtcNow;
+            _settings.LastAutomaticWatchUpdateResult = result;
+            _settingsService.Save(_settings);
+            RefreshAutomaticWatchUpdateStatus();
+            RefreshDashboard();
+            _automaticWatchUpdateRunning = false;
+        }
+    }
     private void SetStatus(string text) => StatusText.Text = text;
     private void RefreshDashboard() => DashboardSummary.Text =
         $"Playlists: {_db.GetPlaylists().Count}\nLocal MP3 files: {_library.Count}\nDiscovered / queued episodes: {_db.GetEpisodes(false).Count}\nPending watch deletions: {_db.GetPendingDeletions().Count}";
@@ -187,6 +316,7 @@ public partial class MainWindow : Window
             DashboardWatchStatus.Foreground = new System.Windows.Media.SolidColorBrush(
                 System.Windows.Media.Color.FromRgb(239, 68, 68));
         }
+        await PollWatchConnectionAsync();
     }
     private void RefreshPending() => PendingGrid.ItemsSource = _db.GetPendingDeletions();
 
@@ -406,7 +536,7 @@ public partial class MainWindow : Window
 
     private async void CheckPlaylists_Click(object s, RoutedEventArgs e) => await CheckEnabledPlaylistsAsync();
 
-    private async Task CheckEnabledPlaylistsAsync(bool allEnabled = false)
+    private async Task CheckEnabledPlaylistsAsync(bool allEnabled = false, bool silent = false)
     {
         if (_busy) return;
         var selected = allEnabled ? null : PlaylistGrid.SelectedItem as Playlist;
@@ -453,7 +583,7 @@ public partial class MainWindow : Window
         {
             EpisodeStatus.Text = ex.Message;
             SetStatus("Playlist check failed.");
-            MessageBox.Show(ex.Message, "Could not check playlists");
+            if (!silent) MessageBox.Show(ex.Message, "Could not check playlists");
         }
         finally { SetBusy(false); }
     }
@@ -853,12 +983,12 @@ public partial class MainWindow : Window
 
     private async void PushLibrary_Click(object s, RoutedEventArgs e) => await PushLibraryAsync(confirm: true);
 
-    private async Task PushLibraryAsync(bool confirm)
+    private async Task PushLibraryAsync(bool confirm, bool silent = false)
     {
         if (_busy) return;
         if (!Directory.Exists(_settings.LibraryPath))
         {
-            MessageBox.Show("The configured podcast library folder does not exist.", "Library not found");
+            if (!silent) MessageBox.Show("The configured podcast library folder does not exist.", "Library not found");
             return;
         }
 
@@ -902,7 +1032,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Watch sync failed");
+            if (!silent) MessageBox.Show(ex.Message, "Watch sync failed");
             SetStatus("Watch sync failed.");
         }
         finally { SetBusy(false); }
@@ -996,6 +1126,7 @@ public partial class MainWindow : Window
             _settings.Mp3BitrateKbps = bitrate;
 
         _settingsService.Save(_settings);
+        ConfigureWatchMonitor();
         _playlistTimer.Stop();
         _playlistTimer.Interval = TimeSpan.FromHours(_settings.CheckIntervalHours);
         if (_settings.AutoCheckEnabled) _playlistTimer.Start();
