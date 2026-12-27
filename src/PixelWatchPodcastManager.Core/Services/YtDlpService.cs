@@ -86,6 +86,37 @@ public sealed class YtDlpService
         await RunAsync(args, cancellationToken, progress);
     }
 
+    public async Task<string> DownloadThumbnailAsync(string videoUrl, string outputDirectory,
+        IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+        Directory.CreateDirectory(outputDirectory);
+        var args = new List<string>
+        {
+            "--no-warnings", "--no-progress", "--skip-download", "--write-thumbnail",
+            "--convert-thumbnails", "jpg", "--output", Path.Combine(outputDirectory, "%(id)s.%(ext)s")
+        };
+        args.Add(videoUrl);
+        await RunAsync(args, cancellationToken, progress);
+        var videoId = ExtractVideoId(videoUrl);
+        var expected = Path.Combine(outputDirectory, videoId + ".jpg");
+        if (!File.Exists(expected))
+            throw new FileNotFoundException("yt-dlp completed but the expected JPG thumbnail was not found.", expected);
+        return expected;
+    }
+
+    private static string ExtractVideoId(string videoUrl)
+    {
+        if (Uri.TryCreate(videoUrl, UriKind.Absolute, out var uri))
+        {
+            var queryId = System.Web.HttpUtility.ParseQueryString(uri.Query).Get("v");
+            if (!string.IsNullOrWhiteSpace(queryId)) return queryId;
+            var last = uri.Segments.LastOrDefault()?.Trim('/');
+            if (!string.IsNullOrWhiteSpace(last)) return last;
+        }
+        throw new ArgumentException("Could not determine the YouTube video ID from the URL.", nameof(videoUrl));
+    }
+
     public async Task<string> GetDiagnosticsAsync(CancellationToken cancellationToken = default)
     {
         EnsureAvailable();
