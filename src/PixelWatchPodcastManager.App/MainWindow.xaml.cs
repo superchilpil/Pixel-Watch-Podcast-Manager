@@ -852,11 +852,18 @@ public partial class MainWindow : Window
                     if (watchPaths.Contains(remote))
                     {
                         skipped++;
-                        continue;
+                    }
+                    else
+                    {
+                        await _adb.PushFileAsync(local, remote);
+                        watchPaths.Add(remote);
+                        transferred++;
                     }
 
-                    await _adb.PushFileAsync(local, remote);
-                    transferred++;
+                    var metadataEpisode = _db.GetEpisodes()
+                        .FirstOrDefault(item => string.Equals(item.VideoId, episode.VideoId, StringComparison.OrdinalIgnoreCase));
+                    if (metadataEpisode is not null)
+                        await SyncEpisodeMetadataAsync(metadataEpisode, watchPaths);
                 }
                 catch (Exception ex)
                 {
@@ -866,7 +873,7 @@ public partial class MainWindow : Window
             }
 
             await RefreshWatchAfterDelete();
-            EpisodeStatus.Text = $"Selected sync complete. Transferred: {transferred}; already on watch: {skipped}; failed: {failed}.";
+            EpisodeStatus.Text = $"Selected sync complete. Audio transferred: {transferred}; already on watch: {skipped}; metadata and thumbnails synchronized where available; failed: {failed}.";
             SetStatus(EpisodeStatus.Text);
         }
         catch (Exception ex)
@@ -875,6 +882,27 @@ public partial class MainWindow : Window
             SetStatus("Selected video sync failed.");
         }
         finally { SetBusy(false); }
+    }
+
+    private async Task SyncEpisodeMetadataAsync(EpisodeRecord episode, HashSet<string> watchPaths)
+    {
+        _ytDlp ??= new YtDlpService(
+            SettingsYtDlpPath.Text.Trim(), SettingsFfmpegPath.Text.Trim(),
+            _settings.NodePath, _settings.BgutilServerPath);
+
+        var exporter = new PodcastMetadataExporter();
+        var packageFiles = await exporter.ExportEpisodeAsync(
+            episode, _settings.LibraryPath, _ytDlp);
+
+        foreach (var localFile in packageFiles)
+        {
+            var relative = Path.GetRelativePath(_settings.LibraryPath, localFile).Replace('\\', '/');
+            var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
+            if (watchPaths.Contains(remote)) continue;
+
+            await _adb.PushFileAsync(localFile, remote);
+            watchPaths.Add(remote);
+        }
     }
 
     private void DeleteSelectedVideos_Click(object sender, RoutedEventArgs e)
@@ -1191,6 +1219,10 @@ public partial class MainWindow : Window
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var localFiles = Directory.EnumerateFiles(_settings.LibraryPath, "*.mp3", SearchOption.AllDirectories).ToList();
+            var episodesByPath = _db.GetEpisodes()
+                .Where(item => !string.IsNullOrWhiteSpace(item.LocalFilePath))
+                .GroupBy(item => Path.GetFullPath(item.LocalFilePath!), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
 
             // Apply queued removals before pushing files so deleted episodes cannot be restored to the watch.
             foreach (var deletion in pendingDeletions)
@@ -1212,13 +1244,21 @@ public partial class MainWindow : Window
                 var local = localFiles[index];
                 var relative = Path.GetRelativePath(_settings.LibraryPath, local).Replace('\\', '/');
                 var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
-                if (watchPaths.Contains(remote)) continue;
-
                 try
                 {
-                    WatchStatus.Text = $"Transferring {index + 1} of {localFiles.Count}: {Path.GetFileName(local)}";
-                    await _adb.PushFileAsync(local, remote);
-                    transferred++;
+                    if (!watchPaths.Contains(remote))
+                    {
+                        WatchStatus.Text = $"Transferring {index + 1} of {localFiles.Count}: {Path.GetFileName(local)}";
+                        await _adb.PushFileAsync(local, remote);
+                        watchPaths.Add(remote);
+                        transferred++;
+                    }
+
+                    if (episodesByPath.TryGetValue(Path.GetFullPath(local), out var episode))
+                    {
+                        WatchStatus.Text = $"Syncing podcast artwork: {episode.Title}";
+                        await SyncEpisodeMetadataAsync(episode, watchPaths);
+                    }
                 }
                 catch (Exception ex)
                 {
