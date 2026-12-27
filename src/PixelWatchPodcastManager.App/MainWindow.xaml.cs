@@ -166,7 +166,8 @@ public partial class MainWindow : Window
         _watchMonitorTimer.Stop();
         _watchMonitorTimer.Tick -= WatchMonitorTimer_Tick;
         if (!_settings.AutoWatchUpdatesEnabled) return;
-        _watchMonitorTimer.Interval = TimeSpan.FromHours(1);
+        // Poll frequently enough to catch a disconnect/reconnect between hourly playlist checks.
+        _watchMonitorTimer.Interval = TimeSpan.FromMinutes(1);
         _watchMonitorTimer.Tick += WatchMonitorTimer_Tick;
         _watchMonitorTimer.Start();
     }
