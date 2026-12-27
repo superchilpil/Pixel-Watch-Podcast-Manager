@@ -53,8 +53,8 @@ public sealed class PodcastMetadataExporter
                 title = episode.PlaylistTitle
             },
             publishedAt = episode.PublishedAt?.ToUniversalTime().ToString("O"),
-            thumbnail = $"thumbnails/{episode.VideoId}.jpg",
-            audioFile = Path.GetRelativePath(libraryRoot, episode.LocalFilePath).Replace('\\', '/')
+            thumbnail = $"../thumbnails/{episode.VideoId}.jpg",
+            audioFile = Path.GetRelativePath(episodes, episode.LocalFilePath).Replace('\\', '/')
         };
         await File.WriteAllTextAsync(manifestPath,
             JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }),
