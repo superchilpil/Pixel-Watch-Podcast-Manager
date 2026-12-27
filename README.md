@@ -40,7 +40,7 @@ The app tracks playlist episodes, manages local downloads, compares the library 
 - Handle spaces and Unicode characters in remote paths during watch file operations.
 
 ### PC-first deletion management
-- The PC library is the source of truth: deleting a local library file queues the corresponding watch copy for deletion.
+- Deleting a local library file queues its matching watch copy for deletion at the next sync.
 - Deletion requests are stored locally and remain pending if the watch is disconnected.
 - Review pending deletions before applying them to the watch.
 - Apply pending deletions when the watch is connected.
