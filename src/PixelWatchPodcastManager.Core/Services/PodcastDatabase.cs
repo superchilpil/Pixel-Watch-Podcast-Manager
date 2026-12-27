@@ -249,7 +249,7 @@ public sealed class PodcastDatabase
             LEFT JOIN Playlists original ON original.Id = e.PlaylistId
             LEFT JOIN PlaylistEpisodes pe ON pe.VideoId = e.VideoId AND pe.PlaylistId = $playlistId
             LEFT JOIN Playlists selected ON selected.Id = pe.PlaylistId
-            WHERE ($includeDownloaded = 1 OR e.Status <> 'Downloaded')
+            WHERE ($includeDownloaded = 1 OR e.Status NOT IN ('Downloaded', 'Deleted'))
               AND ($playlistId IS NULL OR pe.PlaylistId IS NOT NULL)
             ORDER BY e.DiscoveredAt DESC
             """;
@@ -286,6 +286,21 @@ public sealed class PodcastDatabase
         command.Parameters.AddWithValue("$path", localFilePath is null ? DBNull.Value : localFilePath);
         command.Parameters.AddWithValue("$error", error is null ? DBNull.Value : error);
         command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    public void SetEpisodeStatusByLocalPath(string localFilePath, string status, string? error = null)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE Episodes SET Status = $status, LastError = $error
+            WHERE LocalFilePath = $path
+            """;
+        command.Parameters.AddWithValue("$status", status);
+        command.Parameters.AddWithValue("$error", error is null ? DBNull.Value : error);
+        command.Parameters.AddWithValue("$path", localFilePath);
         command.ExecuteNonQuery();
     }
 
