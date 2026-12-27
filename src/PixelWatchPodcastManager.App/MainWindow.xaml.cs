@@ -643,6 +643,7 @@ public partial class MainWindow : Window
             var relative = Path.GetRelativePath(_settings.LibraryPath, localPath).Replace('\\', '/');
             var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
             _db.QueueDeletion(localPath, remote, Path.GetFileName(localPath));
+            QueuePodcastMetadataDeletion(episode.VideoId);
             markedDeleted++;
         }
 
@@ -666,6 +667,9 @@ public partial class MainWindow : Window
                 File.Delete(item.FullPath);
                 _db.SetEpisodeStatusByLocalPath(item.FullPath, "Deleted", "Deleted by the user.");
                 _db.QueueDeletion(item.FullPath, remote, item.FileName);
+                var matchingEpisode = _db.GetEpisodes().FirstOrDefault(episode =>
+                    string.Equals(episode.LocalFilePath, item.FullPath, StringComparison.OrdinalIgnoreCase));
+                if (matchingEpisode is not null) QueuePodcastMetadataDeletion(matchingEpisode.VideoId);
                 _library.Remove(item);
             }
             catch (Exception ex) { MessageBox.Show($"Could not delete {item.FileName}: {ex.Message}"); }
@@ -700,6 +704,7 @@ public partial class MainWindow : Window
             }
 
             _db.QueueDeletion(localPath, remote, Path.GetFileName(localPath));
+            QueuePodcastMetadataDeletion(episode.VideoId);
         }
 
         if (episodes.Count > 0)
@@ -884,6 +889,27 @@ public partial class MainWindow : Window
         finally { SetBusy(false); }
     }
 
+    private void QueuePodcastMetadataDeletion(string videoId)
+    {
+        if (string.IsNullOrWhiteSpace(videoId)) return;
+        var packageRoot = new PodcastMetadataExporter().PackageRoot(_settings.LibraryPath);
+        foreach (var relative in new[]
+        {
+            $"{PodcastMetadataExporter.MetadataFolderName}/episodes/{videoId}.json",
+            $"{PodcastMetadataExporter.MetadataFolderName}/thumbnails/{videoId}.jpg"
+        })
+        {
+            var local = Path.Combine(_settings.LibraryPath,
+                relative.Replace('/', Path.DirectorySeparatorChar));
+            var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
+            _db.QueueDeletion(local, remote, Path.GetFileName(local));
+            if (File.Exists(local)) File.Delete(local);
+        }
+
+        var cached = Path.Combine(packageRoot, "thumbnail-cache", videoId + ".jpg");
+        if (File.Exists(cached)) File.Delete(cached);
+    }
+
     private async Task SyncEpisodeMetadataAsync(EpisodeRecord episode, HashSet<string> watchPaths)
     {
         _ytDlp ??= new YtDlpService(
@@ -925,6 +951,7 @@ public partial class MainWindow : Window
                         var remote = _settings.WatchPath.TrimEnd('/') + "/" + relative;
                         _db.QueueDeletion(local, remote, Path.GetFileName(local));
                     }
+                    QueuePodcastMetadataDeletion(episode.VideoId);
                     if (File.Exists(local)) File.Delete(local);
                 }
                 _db.DeleteEpisode(episode.Id);
