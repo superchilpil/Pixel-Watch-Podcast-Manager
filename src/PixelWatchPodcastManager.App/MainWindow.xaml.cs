@@ -729,6 +729,8 @@ public partial class MainWindow : Window
 
         SetBusy(true);
         var addedTotal = 0;
+        var removedTotal = 0;
+        var deletedFilesTotal = 0;
         try
         {
             _ytDlp = new YtDlpService(SettingsYtDlpPath.Text.Trim(), SettingsFfmpegPath.Text.Trim(), _settings.NodePath, _settings.BgutilServerPath);
@@ -748,15 +750,13 @@ public partial class MainWindow : Window
                 var deletedFiles = DeleteOrphanedPlaylistEpisodes(removed);
                 _db.UpdatePlaylistChecked(playlist.Id);
                 addedTotal += added;
-                if (removed.Count > 0)
-                    SetStatus($"Playlist {playlist.Title}: removed {removed.Count} video(s) no longer listed; deleted {deletedFiles} PC file(s) and queued watch removals.");
+                removedTotal += removed.Count;
+                deletedFilesTotal += deletedFiles;
             }
 
             RefreshPlaylists();
             RefreshEpisodes();
-            EpisodeStatus.Text = addedTotal == 0
-                ? "Check complete. No new videos found."
-                : $"Check complete. Found {addedTotal} new video(s).";
+            EpisodeStatus.Text = $"Playlist check complete. New videos: {addedTotal}; removed from all tracked playlists: {removedTotal}; PC files deleted: {deletedFilesTotal}; watch deletions queued: {removedTotal}.";
             SetStatus(EpisodeStatus.Text);
             RefreshDashboard();
         }
