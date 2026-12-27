@@ -2,7 +2,7 @@
 
 Pixel Watch Podcast Manager is a Windows desktop application that keeps YouTube podcast playlists downloaded as an organized local MP3 library and syncs that library to a Wear OS watch over Android Debug Bridge (ADB).
 
-The PC library is the source of truth. The app tracks playlist episodes, manages local downloads, compares the library with files on the watch, and lets you apply watch-side deletions deliberately.
+The app tracks playlist episodes, manages local downloads, compares the library with files on the watch, and lets you apply watch-side deletions deliberately.
 
 > **Copyright and responsible use**  
 > Pixel Watch Podcast Manager is a media-management tool and does not condone, encourage, or authorize piracy, copyright infringement, or unauthorized downloading or distribution of copyrighted material. Users are responsible for ensuring they have the necessary rights or permission to download, convert, store, and transfer any content they use with this application. Please respect content creators, copyright law, and applicable platform terms.
