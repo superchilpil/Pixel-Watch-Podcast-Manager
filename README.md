@@ -2,7 +2,7 @@
 
 Pixel Watch Podcast Manager is a Windows desktop application that keeps YouTube podcast playlists downloaded as an organized local MP3 library and syncs that library to a Wear OS watch over Android Debug Bridge (ADB).
 
-The app tracks playlist episodes, manages local downloads, compares the library with files on the watch, and lets you apply watch-side deletions deliberately.
+The app mirrors the contents of your tracked YouTube playlists across your PC library and Wear OS watch. When playlists change, it discovers and downloads new episodes, removes episodes that have disappeared from every tracked playlist, and reconciles watch storage during sync so you need to manage files manually as little as possible.
 
 > **Copyright and responsible use**  
 > Pixel Watch Podcast Manager is a media-management tool and does not condone, encourage, or authorize piracy, copyright infringement, or unauthorized downloading or distribution of copyrighted material. Users are responsible for ensuring they have the necessary rights or permission to download, convert, store, and transfer any content they use with this application. Please respect content creators, copyright law, and applicable platform terms.
@@ -14,7 +14,7 @@ The app tracks playlist episodes, manages local downloads, compares the library 
 - Enable or disable playlists without removing them.
 - Check one selected playlist or check all enabled playlists.
 - Automatically check enabled playlists on a configurable interval while the app is running (default: every 24 hours; configurable from 1 to 168 hours).
-- Optionally enable **Automatic Watch Updates** from the dashboard. This is off by default; when enabled, the app checks the wireless ADB connection hourly and, when the watch is detected as connected, checks enabled playlists, downloads new episodes, and pushes missing library files to the watch.
+- Optionally enable **Automatic Watch Updates** from the dashboard. This is off by default; when enabled, the app checks the wireless ADB connection hourly and, when the watch is detected as connected, checks enabled playlists, downloads new episodes, removes episodes no longer present in any tracked playlist, and syncs the required additions and deletions to the watch.
 - Show a Windows notification when an automatic watch update finishes or fails, and display the last automatic update time and result on the dashboard.
 - Discover episode titles, channel names, publication dates, and video IDs.
 - Store playlist and episode state in a local SQLite database.
@@ -39,13 +39,14 @@ The app tracks playlist episodes, manages local downloads, compares the library 
 - Verify each transfer by comparing the local and remote file sizes.
 - Handle spaces and Unicode characters in remote paths during watch file operations.
 
-### PC-first deletion management
-- Deleting a local library file queues its matching watch copy for deletion at the next sync.
-- Deletion requests are stored locally and remain pending if the watch is disconnected.
-- Review pending deletions before applying them to the watch.
-- Apply pending deletions when the watch is connected.
+### Playlist mirroring and deletion management
+- Reconcile each successfully checked playlist against its current YouTube contents.
+- Automatically remove a video from the PC library when it is no longer present in any tracked playlist.
+- Preserve an episode and its files if it is still present in another tracked playlist.
+- Queue the corresponding watch file for deletion when an episode is removed from all tracked playlists or deleted manually from the PC library.
+- During watch sync, apply queued watch deletions and transfer missing library files, keeping the watch aligned with the tracked playlists.
+- Keep deletion requests queued if the watch is disconnected; they are applied during a later sync.
 - Directly select and delete files from the watch when needed.
-- Pushing missing library files does not remove extra files from the watch; watch deletions are handled separately through the deletion workflow.
 
 ### Dashboard and settings
 - View playlist, local library, discovered episode, and pending deletion counts.
@@ -59,10 +60,10 @@ The app tracks playlist episodes, manages local downloads, compares the library 
 2. **Check for new episodes.** The app runs yt-dlp to read each playlist and records newly discovered videos in its SQLite database. Video IDs prevent duplicate records.
 3. **Download audio.** Choose all discovered episodes or select individual episodes. yt-dlp extracts the audio and FFmpeg converts it to MP3 in that playlist's library folder.
 4. **Pair or connect the watch.** Enable Developer options and Wireless debugging on the watch. Use **Pair New Watch** in the Watch & Sync page and enter the pairing code shown by the watch. Pairing and debugging use separate ports; the app discovers or asks for the debugging endpoint after pairing.
-5. **Sync missing files.** Choose **Push Missing Library Files**. The app compares the local MP3 paths with the watch listing, skips files already present, and transfers missing files while preserving folder structure.
-6. **Apply deletions when ready.** When a local library file is deleted, its matching watch path is queued. Connect the watch and use **Apply Pending Deletions** to remove queued copies. This is separate from the upload operation.
+5. **Sync the watch.** Choose the watch sync action. The app applies queued deletions for episodes removed from all tracked playlists or deleted from the PC library, then transfers missing MP3 files while preserving folder structure. Files already present are skipped.
+6. **Let playlist changes flow through.** When a successful playlist check finds that a video has been removed from every tracked playlist, its PC copy is removed and its watch copy is queued for deletion. The queued watch deletion is applied at the next watch sync. If the watch is disconnected, the request remains queued until it can be applied.
 
-Automatic playlist checks and automatic watch updates run only while the desktop application is running (including while it is minimized to the notification area). They do not run after the app has been fully exited or Windows has restarted. Automatic Watch Updates are opt-in and disabled by default. When enabled, the app polls ADB hourly; a detected connection triggers a playlist check, downloads newly discovered episodes, and pushes missing local MP3s. Existing watch files are left untouched, and the app never automatically deletes files from the watch.
+Automatic playlist checks and automatic watch updates run only while the desktop application is running (including while it is minimized to the notification area). They do not run after the app has been fully exited or Windows has restarted. Automatic Watch Updates are opt-in and disabled by default. When enabled, the app polls ADB hourly; a detected connection triggers a playlist check, downloads newly discovered episodes, reconciles episodes removed from tracked playlists, applies queued watch deletions, and transfers missing local MP3s. This keeps the watch synchronized with the tracked playlists with minimal manual file management. Deletions are based on successful playlist checks; a failed playlist fetch does not remove playlist membership or episode files.
 
 ## First-time setup
 
@@ -161,7 +162,7 @@ This includes the SQLite podcast database, settings file, and managed tools. You
 - Automatic Watch Updates are disabled by default and require enabling the dashboard toggle. The connection is checked hourly, so a reconnection may take up to about an hour to be detected. Windows notifications report the completion or failure of the automatic attempt.
 - YouTube availability, rate limits, and access restrictions can still prevent individual videos from being discovered or downloaded.
 - Wireless debugging requires the watch to have Wireless debugging enabled and be reachable from the PC. Some networks may block device discovery; manual IP:port entry is provided as a fallback.
-- **Push Missing Library Files** only uploads missing files. It does not automatically remove files that are no longer in the PC library; use the pending-deletion workflow for that.
+- Playlist mirroring only removes an episode after it has disappeared from every tracked playlist. A failed playlist fetch does not trigger removal. Watch-side deletions are queued until the next watch sync; if the watch is disconnected, they remain pending.
 
 ## License
 
