@@ -63,6 +63,8 @@ public partial class MainWindow : Window
         SettingsCheckIntervalHours.Text = _settings.CheckIntervalHours.ToString();
         SettingsWatchPath.Text = _settings.WatchPath;
         SettingsBitrate.SelectedIndex = _settings.Mp3BitrateKbps switch { 128 => 0, 192 => 1, 256 => 2, _ => 3 };
+        AutoWatchUpdatesToggle.Checked += AutoWatchUpdatesToggle_Changed;
+        AutoWatchUpdatesToggle.Unchecked += AutoWatchUpdatesToggle_Changed;
 
         RefreshPending();
         RefreshDashboard();
