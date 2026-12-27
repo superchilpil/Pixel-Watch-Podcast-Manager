@@ -1,74 +1,118 @@
 # Pixel Watch Podcast Manager
 
-A Windows desktop application for monitoring YouTube playlists, downloading audio episodes to a local MP3 library, and transferring missing files to a Pixel Watch over ADB.
+Pixel Watch Podcast Manager is a Windows desktop application that keeps YouTube podcast playlists downloaded as an organized local MP3 library and syncs that library to a Wear OS watch over Android Debug Bridge (ADB).
 
-## Current development build
+The PC library is the source of truth. The app tracks playlist episodes, manages local downloads, compares the library with files on the watch, and lets you apply watch-side deletions deliberately.
 
-The current development build includes:
-- YouTube playlist registration and enable/disable controls.
-- Manual playlist checks using yt-dlp.
-- Persistent episode discovery and download status in SQLite.
-- Duplicate detection by YouTube video ID, including videos found in more than one tracked playlist.
-- Audio extraction to MP3 at the selected bitrate (default 320 kbps).
-- Separate output folders for each playlist.
-- Automatic playlist checks while the application is running (default 24 hours; configurable from 1 to 168 hours).
-- Manual download of all discovered episodes or selected episodes.
-- ADB transfer of missing MP3 files to the watch, with remote file-size verification.
-- Existing PC-first deletion queue.
+## Features
 
-Automatic checks currently run while the desktop application is open. A future background/tray milestone will allow checks to continue while the window is minimized to the system tray. The application does not yet run scheduled checks after it has been fully exited or Windows has restarted.
+### YouTube playlist management
+- Add and manage multiple YouTube playlists independently.
+- Enable or disable playlists without removing them.
+- Check one selected playlist or check all enabled playlists.
+- Automatically check enabled playlists on a configurable interval while the app is running (default: every 24 hours; configurable from 1 to 168 hours).
+- Discover episode titles, channel names, publication dates, and video IDs.
+- Store playlist and episode state in a local SQLite database.
+- Avoid duplicate episode records using YouTube video IDs, including videos that appear in more than one tracked playlist.
 
-## Required tools
+### Audio downloads and local library
+- Download audio from discovered videos and extract it to MP3.
+- Choose 128, 192, 256, or 320 kbps output (default: 320 kbps).
+- Keep downloads in separate folders for each playlist.
+- Include the YouTube video ID in each output filename for reliable matching.
+- Download all discovered episodes or only selected episodes.
+- Retain failed episode records and error details so downloads can be retried.
+- Browse and manage the local MP3 library from the app.
 
-1. **yt-dlp + YouTube PO-token providers** — playlist discovery and audio downloading.
-   - First-run setup installs an isolated Python runtime, yt-dlp, `bgutil-ytdlp-pot-provider`, and `yt-dlp-getpot-wpc` under `%LOCALAPPDATA%\PixelWatchPodcastManager\Tools`.
-   - A local Node.js runtime builds bgutil's token-generation script. It runs on demand; the app does not expose a token server on the network.
-   - The browser provider starts its own Chrome/Chromium session when needed. It does not read, copy, or decrypt the user's normal Chrome cookie database.
-   - Chrome or Chromium must be installed. PO tokens do not guarantee bypassing every 403, account-cookie, or IP-based restriction.
+### Wear OS / Pixel Watch connection
+- Pair a watch using Android's Wireless debugging pairing screen.
+- Discover pairing and debugging endpoints through ADB mDNS where available, with manual IP:port entry as a fallback.
+- Connect to an already paired watch and refresh its file listing.
+- Configure the destination folder on the watch (default: `/sdcard/Music/Podcasts/`).
+- Push only MP3 files missing from the watch.
+- Preserve playlist subfolders when transferring files.
+- Verify each transfer by comparing the local and remote file sizes.
+- Handle spaces and Unicode characters in remote paths during watch file operations.
 
-2. **FFmpeg** — audio conversion to MP3.
-   - Download a Windows build from [gyan.dev FFmpeg builds](https://www.gyan.dev/ffmpeg/builds/).
-   - Extract it and point the app to either `ffmpeg.exe` or its `bin` folder in Settings.
-   - If FFmpeg is already available through your system PATH, the FFmpeg path field can be left blank.
+### PC-first deletion management
+- The PC library is the source of truth: deleting a local library file queues the corresponding watch copy for deletion.
+- Deletion requests are stored locally and remain pending if the watch is disconnected.
+- Review pending deletions before applying them to the watch.
+- Apply pending deletions when the watch is connected.
+- Directly select and delete files from the watch when needed.
+- Pushing missing library files does not remove extra files from the watch; watch deletions are handled separately through the deletion workflow.
 
-3. **Android Platform Tools (ADB)** — watch discovery and file transfer.
-   - Download from [Google Platform Tools](https://developer.android.com/tools/releases/platform-tools).
-   - Set the ADB executable path in Settings.
-   - Enable Wireless debugging on the watch and connect it to the same network as the PC.
+### Dashboard and settings
+- View playlist, local library, discovered episode, and pending deletion counts.
+- Configure the local library folder, ADB path, watch destination, MP3 bitrate, and automatic playlist-check interval.
+- Save application settings locally between launches.
+
+## How it works
+
+1. **Add playlists.** Add the YouTube playlist URLs you want to monitor and enable the ones you want checked.
+2. **Check for new episodes.** The app runs yt-dlp to read each playlist and records newly discovered videos in its SQLite database. Video IDs prevent duplicate records.
+3. **Download audio.** Choose all discovered episodes or select individual episodes. yt-dlp extracts the audio and FFmpeg converts it to MP3 in that playlist's library folder.
+4. **Pair or connect the watch.** Enable Developer options and Wireless debugging on the watch. Use **Pair New Watch** in the Watch & Sync page and enter the pairing code shown by the watch. Pairing and debugging use separate ports; the app discovers or asks for the debugging endpoint after pairing.
+5. **Sync missing files.** Choose **Push Missing Library Files**. The app compares the local MP3 paths with the watch listing, skips files already present, and transfers missing files while preserving folder structure.
+6. **Apply deletions when ready.** When a local library file is deleted, its matching watch path is queued. Connect the watch and use **Apply Pending Deletions** to remove queued copies. This is separate from the upload operation.
+
+Automatic playlist checks run only while the desktop application is running. They do not run after the app has been fully exited or Windows has restarted.
 
 ## First-time setup
 
-1. Open **Settings**.
-2. Confirm the local library folder.
-3. Set the ADB executable path.
-4. Set the yt-dlp executable path.
-5. Set the FFmpeg executable or bin-folder path.
-6. Confirm the watch destination, normally `/sdcard/Music/Podcasts/`.
-7. Save settings.
-8. Open **Playlists**, add a YouTube playlist URL, and select **Check for New Videos**.
-9. Select **Download New Episodes**. The app creates a folder named after each playlist under the library folder.
-10. Open **Watch & Sync**, discover/connect the watch, then choose **Push Missing Library Files**.
+### 1. Install and launch
 
-## Download behavior
+Download either the standalone ZIP or the Windows installer from the latest GitHub Release.
 
-- The app stores discovered videos by their YouTube video ID. The same video will not be inserted twice if it appears in multiple playlists.
-- Downloaded files use the video ID in their filename to make matching and duplicate detection reliable.
-- The selected MP3 bitrate is passed to FFmpeg.
-- A failed download remains recorded as failed and can be retried using **Download New Episodes** or **Download Selected**.
-- Playlist checks can target the selected playlist; with no playlist selected, the manual button checks all enabled playlists.
-- The automatic timer always checks all enabled playlists, regardless of the current selection.
+- **Installer:** Run `PixelWatchPodcastManager-Setup.exe` and follow the setup wizard. A desktop shortcut is optional.
+- **Standalone:** Extract `PixelWatchPodcastManager-win-x64.zip` to a folder and run `PixelWatchPodcastManager.exe`.
 
-## Watch transfer behavior
+The application is published as a self-contained Windows x64 app, so a separate .NET runtime installation is not required.
 
-- **Push Missing Library Files** compares the local MP3 library with the files reported by ADB under the configured watch destination.
-- Existing watch files are skipped.
-- New files are pushed while preserving their playlist subfolder structure.
-- Each transfer is verified by comparing local and remote file sizes.
-- This action only pushes missing files. It does not automatically delete extra files from the watch. PC-originated deletions remain controlled by the existing pending-deletion workflow.
+### 2. Automatic tool setup
 
-## Build and tests
+On first launch, the app checks for the tools it needs. If required tools are missing, it can download and install them into:
 
-The repository targets .NET 9.0. On Windows with the .NET 9 SDK:
+```text
+%LOCALAPPDATA%\PixelWatchPodcastManager\Tools
+```
+
+The managed tools include:
+- Android Platform Tools (ADB) for watch discovery, pairing, and file transfer.
+- An isolated Python runtime with yt-dlp.
+- The YouTube PO-token provider packages `bgutil-ytdlp-pot-provider` and `yt-dlp-getpot-wpc`.
+- A local Node.js runtime used by the bgutil token generator.
+- FFmpeg for audio conversion.
+
+The app uses its own managed Python and Node runtimes rather than requiring the user to configure a system-wide Python installation. The browser-based PO-token provider may start a separate Chrome/Chromium session when needed; it does not read, copy, or decrypt the user's normal Chrome cookie database. PO-token support does not guarantee access to every video or bypass every YouTube restriction.
+
+### 3. Configure the watch
+
+1. On the watch, enable **Developer options** and **Wireless debugging**.
+2. Keep the watch and PC on the same network.
+3. In the app, open **Watch & Sync** and select **Pair New Watch**.
+4. On the watch, open **Pair new device** and enter the pairing code when prompted by the app.
+5. After pairing, the app discovers the separate wireless debugging endpoint and connects. If automatic discovery is unavailable, enter the IP address and port displayed by the watch.
+6. Confirm the watch destination folder in Settings. The default is `/sdcard/Music/Podcasts/`.
+
+You can also use **Discover / Refresh ADB** to refresh the connection and device information.
+
+## Required tools and manual configuration
+
+Automatic setup is recommended. If you prefer to manage tools yourself, the app supports configuring their paths in Settings.
+
+- **ADB:** [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools)
+- **FFmpeg:** [gyan.dev FFmpeg builds](https://www.gyan.dev/ffmpeg/builds/)
+- **yt-dlp:** The app's managed Python environment is the expected configuration for the bundled PO-token providers.
+
+## Build from source
+
+Requirements:
+- Windows
+- .NET 9 SDK
+- Internet access for restoring NuGet packages
+
+Run from the repository root:
 
 ```powershell
 dotnet restore PixelWatchPodcastManager.sln
@@ -76,4 +120,42 @@ dotnet build PixelWatchPodcastManager.sln --configuration Release
 dotnet test tests/PixelWatchPodcastManager.Core.Tests/PixelWatchPodcastManager.Core.Tests.csproj --configuration Release
 ```
 
-GitHub Actions runs the build, tests, and standalone Windows x64 publish workflow on pushes to `main`. Download the ZIP from the workflow run's Artifacts section.
+## Releases
+
+The **Publish Windows Release** GitHub Actions workflow builds and publishes both distribution formats:
+
+- `PixelWatchPodcastManager-win-x64.zip` — portable, self-contained Windows x64 build.
+- `PixelWatchPodcastManager-Setup.exe` — Windows installer built with Inno Setup.
+
+To publish a release, run **Actions → Publish Windows Release → Run workflow**. The workflow runs the tests, builds both packages, uploads the workflow artifacts, and creates a published GitHub Release with both downloads attached.
+
+Release versions start at `1.0.0` and increment the patch number by one for each subsequent manual release run:
+
+| Release | Version |
+| --- | --- |
+| First | `1.0.0` |
+| Second | `1.0.1` |
+| Third | `1.0.2` |
+
+The workflow also supports a release triggered by pushing a `v*` tag.
+
+## Data locations
+
+Application data and settings are stored under:
+
+```text
+%LOCALAPPDATA%\PixelWatchPodcastManager
+```
+
+This includes the SQLite podcast database, settings file, and managed tools. Your downloaded MP3 library is stored in the library folder configured in Settings (by default, under your Windows Music folder).
+
+## Current limitations
+
+- Automatic playlist checks require the app to remain running. They do not run as a Windows scheduled task after the app exits.
+- YouTube availability, rate limits, and access restrictions can still prevent individual videos from being discovered or downloaded.
+- Wireless debugging requires the watch to have Wireless debugging enabled and be reachable from the PC. Some networks may block device discovery; manual IP:port entry is provided as a fallback.
+- **Push Missing Library Files** only uploads missing files. It does not automatically remove files that are no longer in the PC library; use the pending-deletion workflow for that.
+
+## License
+
+See the repository's license file if one is included.
