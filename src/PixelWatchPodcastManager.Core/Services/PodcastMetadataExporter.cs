@@ -60,6 +60,6 @@ public sealed class PodcastMetadataExporter
             JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }),
             cancellationToken);
 
-        return new[] { manifestPath, thumbnailPath };
+        return new[] { thumbnailPath, manifestPath };
     }
 }
